@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аналитика · Da Nang Tech Radar</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #151b24;
+    --panel-2: #1b2230;
+    --border: #24303f;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --price: #ffb454;
+    --accent: #4cc38a;
+    --danger: #f85149;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 60px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; padding: 14px 20px;
+    background: rgba(13, 17, 23, .88);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .brand .sub { color: var(--muted); font-size: 12.5px; }
+  .brand a.sub { text-decoration: none; }
+  .brand a.sub:hover { color: var(--text); }
+  .stats { display: flex; gap: 18px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+  .stats b { color: var(--text); font-weight: 600; }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 14px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; }
+  .card .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .hint { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  input[type="search"] {
+    flex: 1 1 220px; min-width: 180px;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px;
+    padding: 9px 13px; font-size: 14px; outline: none;
+  }
+  input[type="search"]:focus { border-color: #3a4a5f; }
+  input::placeholder { color: #5f6b7a; }
+  select {
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 9px 11px; font-size: 13px;
+  }
+  .btn {
+    display: inline-block; text-decoration: none;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 9px 13px;
+    font-size: 13px; cursor: pointer; transition: all .15s;
+  }
+  .btn:hover { border-color: #3a4a5f; background: var(--panel-2); }
+  .btn.accent { color: var(--accent); border-color: rgba(76,195,138,.35); }
+
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 18px; }
+  .panel h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 13px 15px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; white-space: nowrap; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--panel); }
+  th:first-child, td:first-child { text-align: left; }
+  tbody tr:hover { background: var(--panel-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.model a { color: var(--text); text-decoration: none; }
+  td.model a:hover { color: var(--accent); }
+  .med { color: var(--price); font-weight: 600; }
+  .private { color: var(--accent); }
+  .muted { color: var(--muted); }
+  /* Группы одной модели: варианты по очереди, разделитель между моделями */
+  tbody tr.group-start td { border-top: 2px solid #33455c; }
+  tbody tr.group-alt td { background: rgba(255,255,255,.025); }
+  td.model .storage { color: var(--accent); font-weight: 600; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; }
+  .note { color: var(--muted); font-size: 12.5px; max-width: 900px; margin: -6px 0 18px; }
+  .note b { color: var(--text); }
+  @media (max-width: 620px) {
+    .stats { gap: 12px; }
+    th, td { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Аналитика</h1>
+    <span class="sub">Da Nang Tech Radar</span>
+    <a class="sub" href="/">← Дашборд</a>
+    <a class="sub" href="/feed">Лента</a>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<main>
+  <div class="cards" id="cards"></div>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Фильтр по модели: iphone 14, macbook air…" autocomplete="off">
+    <select id="days">
+      <option value="7">7 дней</option>
+      <option value="30" selected>30 дней</option>
+      <option value="90">90 дней</option>
+      <option value="365">365 дней</option>
+    </select>
+    <select id="min">
+      <option value="1" selected>мин. 1 лот</option>
+      <option value="2">мин. 2 лота</option>
+      <option value="3">мин. 3 лота</option>
+      <option value="5">мин. 5 лотов</option>
+      <option value="10">мин. 10 лотов</option>
+    </select>
+    <a class="btn" href="/api/export/listings.csv?days=90">CSV: лоты</a>
+    <a class="btn" href="/api/export/prices.csv?days=90">CSV: цены</a>
+    <a class="btn" href="/api/export/summary.json?days=90" target="_blank">JSON</a>
+    <button class="btn accent" id="copy">Скопировать JSON для ИИ</button>
+  </div>
+
+  <p class="note">
+    Медиана считается по <b>активным и снятым</b> лотам с ценой, без позиций «на запчасти».
+    Строки с одним лотом тоже показываются — у них «медиана» равна цене этого лота, смотри колонку «Лотов».
+    «Частные» — без магазинов (часто дешевле). «Продано» — сколько часов лот провисел
+    от публикации до исчезновения; точность растёт по мере накопления проверок.
+  </p>
+
+  <div class="panel">
+    <h2>Цены по моделям</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Модель</th><th>Лотов</th><th>Медиана</th><th>P25–P75</th>
+            <th>Частные</th><th>Медиана частных</th><th>Продано</th><th>Часов до снятия</th>
+          </tr>
+        </thead>
+        <tbody id="models"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="modelsEmpty" hidden>Пока мало данных. Дай монитору сутки-двое.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Недавно снятые / проданные</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Объявление</th><th>Цена</th><th>Висело</th><th>Снято</th></tr>
+        </thead>
+        <tbody id="gone"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="goneEmpty" hidden>Снятых пока нет — проверка наличия только начала работать.</div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let modelRows = [];
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function money(p) {
+  if (!p) return "—";
+  return p.toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
+}
+function ago(ms) {
+  if (!ms) return "";
+  const m = Math.floor((Date.now() - ms) / 60000);
+  if (m < 60) return m + " мин";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + " ч";
+  return Math.floor(h / 24) + " дн";
+}
+function hours(h) {
+  if (h == null) return "—";
+  if (h < 24) return h + " ч";
+  return (h / 24).toFixed(1).replace(".0", "") + " дн";
+}
+
+function renderModels() {
+  const q = $("q").value.trim().toLowerCase();
+  const rows = modelRows.filter(r => !q || r.model_key.includes(q));
+  // Варианты одной модели уже идут подряд (сервер сортирует по модели,
+  // внутри — по объёму). Здесь только визуально отделяем группы моделей.
+  let prevModel = null;
+  let groupIndex = -1;
+  $("models").innerHTML = rows.map(r => {
+    const start = r.model_key !== prevModel;
+    if (start) { groupIndex += 1; prevModel = r.model_key; }
+    const cls = [
+      start && groupIndex > 0 ? "group-start" : "",
+      groupIndex % 2 ? "group-alt" : "",
+    ].filter(Boolean).join(" ");
+    return `
+    <tr class="${cls}">
+      <td class="model"><a href="/?q=${encodeURIComponent(r.model_key)}">${esc(r.model_key)}</a>
+        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : `<span class="muted">память не указана</span>`}</td>
+      <td>${r.n}</td>
+      <td class="med">${money(r.median)}</td>
+      <td class="muted">${money(r.p25)} – ${money(r.p75)}</td>
+      <td>${r.n_private}</td>
+      <td class="private">${r.median_private ? money(r.median_private) : "—"}</td>
+      <td>${r.n_gone || "—"}</td>
+      <td>${hours(r.hours_to_gone)}</td>
+    </tr>`;
+  }).join("");
+  $("modelsEmpty").hidden = rows.length > 0;
+}
+
+async function loadModels() {
+  const days = $("days").value;
+  const min = $("min").value;
+  const res = await fetch(`/api/models?days=${days}&min_samples=${min}`);
+  modelRows = await res.json();
+  renderModels();
+}
+
+function renderCards(s) {
+  $("cards").innerHTML = `
+    <div class="card"><div class="label">Всего лотов</div><div class="value">${s.total}</div><div class="hint">за 24 ч: ${s.last_24h}</div></div>
+    <div class="card"><div class="label">Моделей</div><div class="value">${s.models}</div><div class="hint">с ценой: ${s.with_price}</div></div>
+    <div class="card"><div class="label">Магазины</div><div class="value">${s.shops}</div><div class="hint">отдельный флаг, не отсев</div></div>
+    <div class="card"><div class="label">Снято / продано</div><div class="value">${s.gone}</div><div class="hint">проверка каждые 6 ч</div></div>
+    <div class="card"><div class="label">Опросы 24 ч</div><div class="value">${s.polls_24h}<span class="muted" style="font-size:14px">/${s.expected_24h}</span></div><div class="hint">ошибок: ${s.polls_failed_24h}</div></div>`;
+}
+
+async function loadGone() {
+  const res = await fetch("/api/listings?status=gone&limit=40");
+  const rows = await res.json();
+  $("gone").innerHTML = rows.map(r => {
+    const lifetime = r.gone_at && r.posted_at ? (r.gone_at - r.posted_at) / 3600000 : null;
+    return `<tr>
+      <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></td>
+      <td>${money(r.price)}</td>
+      <td>${hours(lifetime ? Math.round(lifetime) : null)}</td>
+      <td class="muted">${ago(r.gone_at)} назад</td>
+    </tr>`;
+  }).join("");
+  $("goneEmpty").hidden = rows.length > 0;
+}
+
+async function loadStats() {
+  const s = await (await fetch("/api/stats")).json();
+  renderCards(s);
+}
+
+$("q").addEventListener("input", renderModels);
+$("days").addEventListener("change", loadModels);
+$("min").addEventListener("change", loadModels);
+
+$("copy").addEventListener("click", async () => {
+  const days = $("days").value;
+  const data = await (await fetch(`/api/export/summary.json?days=${days}`)).text();
+  try {
+    await navigator.clipboard.writeText(data);
+    $("copy").textContent = "Скопировано ✓";
+  } catch (e) {
+    window.open(`/api/export/summary.json?days=${days}`, "_blank");
+    $("copy").textContent = "Открыто в новой вкладке";
+  }
+  setTimeout(() => ($("copy").textContent = "Скопировать JSON для ИИ"), 2500);
+});
+
+loadStats();
+loadModels();
+loadGone();
+setInterval(loadStats, 30000);
+</script>
+</body>
+</html>

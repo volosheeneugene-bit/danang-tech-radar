@@ -1,0 +1,117 @@
+"""HTTP-слой дашборда. Читает ту же SQLite, что и опросчик."""
+
+from __future__ import annotations
+
+import csv
+import io
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, Query
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+import config
+import db
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+db.init_db()
+
+app = FastAPI(title="Da Nang Tech Radar", docs_url=None, redoc_url=None)
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/listings")
+def listings(
+    limit: int = Query(300, ge=1, le=1000),
+    q: str = "",
+    since: int = 0,
+    source: str = "",
+    status: str = "",
+) -> list[dict]:
+    return db.query_listings(
+        limit=limit, q=q, since_ms=since, source=source, status=status
+    )
+
+
+@app.get("/api/stats")
+def stats() -> dict:
+    return db.stats()
+
+
+@app.get("/api/notifications")
+def notifications(limit: int = Query(50, ge=1, le=200)) -> list[dict]:
+    return db.recent_notifications(limit=limit)
+
+
+@app.get("/api/models")
+def models(
+    days: int = Query(30, ge=1, le=365),
+    min_samples: int = Query(0, ge=0, le=50),
+) -> list[dict]:
+    return db.model_stats(
+        days=days, min_samples=min_samples or config.MEDIAN_MIN_SAMPLES
+    )
+
+
+def _csv_response(rows: list[dict], filename: str) -> Response:
+    buffer = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buffer, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/export/listings.csv")
+def export_listings(days: int = Query(90, ge=1, le=365)) -> Response:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return _csv_response(db.export_listings(days=days), "listings.csv")
+
+
+@app.get("/api/export/prices.csv")
+def export_prices(days: int = Query(90, ge=1, le=365)) -> Response:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return _csv_response(db.export_prices(days=days), "prices.csv")
+
+
+@app.get("/api/export/summary.json")
+def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return {
+        "generated_at": int(time.time() * 1000),
+        "days": days,
+        "min_samples": config.MEDIAN_MIN_SAMPLES,
+        "totals": db.stats(),
+        "models": db.model_stats(days=days),
+    }
+
+
+@app.get("/analytics")
+def analytics() -> FileResponse:
+    return FileResponse(STATIC_DIR / "analytics.html")
+
+
+@app.get("/feed")
+def feed() -> FileResponse:
+    return FileResponse(STATIC_DIR / "feed.html")
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

@@ -1,0 +1,18 @@
+# Секреты и локальное состояние — никогда в git
+.env
+.env.*
+!.env.example
+fb_state.json
+
+# Данные, логи и runtime-артефакты
+data/
+*.log
+*.db
+*.db-shm
+*.db-wal
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

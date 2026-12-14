@@ -1,0 +1,18 @@
+services:
+  radar:
+    build: .
+    container_name: danang-radar
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/listings.db
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: 8090
+    # Порт слушает только localhost: снаружи заходим через Tailscale или SSH-туннель.
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - radar-data:/data
+
+volumes:
+  radar-data:

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m unittest discover -s tests
+
+  menubar:
+    # Menu-bar приложение собирается на macOS: проверяем, что Swift-код компилируется.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Typecheck menubar app (paths substituted like the installer does)
+        run: |
+          sed \
+            -e "s|__DANANG_PROJECT_DIR__|$PWD|g" \
+            -e "s|__DANANG_SERVICE_PLIST__|$HOME/Library/LaunchAgents/com.danang.radar.plist|g" \
+            scripts/menubar/main.swift > /tmp/main.swift
+          swiftc -swift-version 5 -typecheck /tmp/main.swift
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (smoke check)
+        run: docker build -t danang-radar .

@@ -1,0 +1,20 @@
+[Unit]
+Description=Da Nang Tech Radar — монитор объявлений Chợ Tốt
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=radar
+WorkingDirectory=/opt/market-monitor
+ExecStart=/opt/market-monitor/.venv/bin/python main.py --serve
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/market-monitor/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Бэкап базы Da Nang Tech Radar в Telegram
+
+[Service]
+Type=oneshot
+User=radar
+WorkingDirectory=/opt/market-monitor
+ExecStart=/opt/market-monitor/.venv/bin/python scripts/backup.py

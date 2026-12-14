@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Da Nang Tech Radar</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #151b24;
+    --panel-2: #1b2230;
+    --border: #24303f;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --price: #ffb454;
+    --accent: #4cc38a;
+    --danger: #f85149;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 60px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    background: rgba(13, 17, 23, .88);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .brand .sub { color: var(--muted); font-size: 12.5px; }
+  .brand a.sub { text-decoration: none; }
+  .brand a.sub:hover { color: var(--text); }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); flex: none;
+    transition: background .3s;
+  }
+  .dot.live { background: var(--accent); box-shadow: 0 0 0 4px rgba(76,195,138,.15); }
+  .dot.err { background: var(--danger); }
+  .stats { display: flex; gap: 18px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+  .stats b { color: var(--text); font-weight: 600; }
+  .stats b.warn { color: var(--price); }
+  .stats .err { color: #ff7b72; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  main { max-width: 980px; margin: 0 auto; padding: 18px 16px; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  input[type="search"] {
+    flex: 1 1 220px; min-width: 180px;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px;
+    padding: 10px 14px; font-size: 14px; outline: none;
+  }
+  input[type="search"]:focus { border-color: #3a4a5f; }
+  input::placeholder { color: #5f6b7a; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button {
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 999px;
+    padding: 7px 13px; font-size: 13px; cursor: pointer;
+    transition: all .15s;
+  }
+  .chips button:hover { color: var(--text); border-color: #36445a; }
+  .chips button.active {
+    background: rgba(76,195,138,.13); border-color: rgba(76,195,138,.45); color: var(--accent);
+  }
+
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .row {
+    display: flex; gap: 12px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 14px 10px 10px;
+    text-decoration: none; color: inherit;
+    transition: border-color .15s, background .15s, transform .15s;
+  }
+  .row:hover { border-color: #3a4a5f; background: var(--panel-2); }
+  .row.fresh { border-color: rgba(76,195,138,.35); }
+  .row.fresh .badge { display: inline-block; }
+  .thumb {
+    width: 56px; height: 56px; border-radius: 9px; object-fit: cover;
+    background: var(--panel-2); flex: none;
+  }
+  .body { flex: 1; min-width: 0; }
+  .title {
+    font-weight: 550; font-size: 14.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .badge {
+    display: none; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: #0d1117; background: var(--accent); border-radius: 4px;
+    padding: 1px 5px; margin-right: 6px; vertical-align: 1px;
+  }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta .flag { color: var(--price); }
+  .meta .model { color: #79c0ff; }
+  .desc {
+    color: #7d8a9c; font-size: 12.5px; margin-top: 4px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .price {
+    font-weight: 650; color: var(--price); font-size: 15px;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .empty {
+    text-align: center; color: var(--muted); padding: 60px 20px; font-size: 14px;
+  }
+  .empty code { background: var(--panel); padding: 2px 6px; border-radius: 5px; color: var(--text); }
+  @media (max-width: 620px) {
+    .row { flex-wrap: wrap; }
+    .price { margin-left: 68px; }
+    .stats { gap: 12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" id="dot"></span>
+    <h1>Da Nang Tech Radar</h1>
+    <span class="sub">Chợ Tốt · Đà Nẵng</span>
+    <a class="sub" href="/analytics">Аналитика →</a>
+    <a class="sub" href="/feed">Лента →</a>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<main>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Поиск: iphone, macbook, ipad…" autocomplete="off">
+    <div class="chips" id="chips">
+      <button data-filter="all" class="active">Все</button>
+      <button data-filter="new">24 часа</button>
+      <button data-filter="iphone">iPhone</button>
+      <button data-filter="ipad">iPad</button>
+      <button data-filter="mac">Mac</button>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="empty" id="empty" hidden></div>
+</main>
+
+<script>
+const FILTERS = {
+  all:    () => true,
+  new:    (it) => it.first_seen_at >= Date.now() - 24 * 3600 * 1000,
+  iphone: (it) => /iphone/i.test(it.title),
+  ipad:   (it) => /ipad/i.test(it.title),
+  mac:    (it) => /mac|imac/i.test(it.title),
+};
+
+let all = [];
+let activeFilter = "all";
+let query = "";
+
+const $list = document.getElementById("list");
+const $empty = document.getElementById("empty");
+const $stats = document.getElementById("stats");
+const $q = document.getElementById("q");
+const $dot = document.getElementById("dot");
+
+// Ссылка из аналитики: /?q=iphone+14+pro+max
+const initialQ = (new URLSearchParams(location.search).get("q") || "").trim();
+if (initialQ) {
+  $q.value = initialQ;
+  query = initialQ.toLowerCase();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function money(p) {
+  if (!p) return "—";
+  return p.toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
+}
+
+function ago(ms) {
+  if (!ms) return "";
+  const m = Math.floor((Date.now() - ms) / 60000);
+  if (m < 1) return "только что";
+  if (m < 60) return m + " мин назад";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + " ч назад";
+  return Math.floor(h / 24) + " дн назад";
+}
+
+function render() {
+  const items = all.filter(it => {
+    if (!FILTERS[activeFilter](it)) return false;
+    if (query && !it.title.toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  $list.innerHTML = items.map(it => {
+    const fresh = it.first_seen_at >= Date.now() - 2 * 3600 * 1000;
+    const flags = (it.flags || []).map(f => `<span class="flag">${esc(f)}</span>`).join("");
+    const img = it.image
+      ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      : `<span class="thumb"></span>`;
+    const desc = it.body ? `<div class="desc">${esc(it.body)}</div>` : "";
+    const seller = it.seller ? `<span>· ${esc(it.seller)}</span>` : "";
+    const model = it.model_key
+      ? `<span class="model">${esc(it.model_key)}${it.storage_gb ? " · " + it.storage_gb + " ГБ" : ""}</span>`
+      : "";
+    const cond = it.condition === 3 ? `<span class="flag">🔧 битый</span>`
+      : it.condition === 1 ? `<span class="flag">✨ новое</span>` : "";
+    return `<a class="row ${fresh ? "fresh" : ""}" href="${esc(it.url)}" target="_blank" rel="noopener">
+      ${img}
+      <div class="body">
+        <div class="title"><span class="badge">NEW</span>${esc(it.title)}</div>
+        <div class="meta">
+          <span>${esc(it.location || "—")}</span>
+          <span>· ${esc(ago(it.posted_at || it.first_seen_at))}</span>
+          ${model}
+          ${seller}
+          ${cond}
+          ${flags}
+        </div>
+        ${desc}
+      </div>
+      <div class="price">${money(it.price)}</div>
+    </a>`;
+  }).join("");
+
+  $empty.hidden = items.length > 0;
+  if (!items.length) {
+    $empty.innerHTML = all.length
+      ? "Ничего не найдено по этому фильтру."
+      : "Пока пусто. Запусти <code>python main.py --once</code> — объявления появятся здесь.";
+  }
+}
+
+async function load() {
+  try {
+    const [listRes, statsRes] = await Promise.all([
+      fetch("/api/listings?limit=300"),
+      fetch("/api/stats"),
+    ]);
+    all = await listRes.json();
+    const s = await statsRes.json();
+
+    const polled = s.last_poll_at ? ago(s.last_poll_at) : "ещё не было";
+    const cover = s.expected_24h
+      ? Math.round((100 * s.polls_24h) / s.expected_24h)
+      : 0;
+    const coverTxt = cover < 100 ? ` <b class="warn">${cover}%</b>` : "";
+    const failed = s.polls_failed_24h ? `<span>ошибок <b>${s.polls_failed_24h}</b></span>` : "";
+    const lastErr = s.last_error
+      ? `<span class="err" title="${esc(s.last_error)}">последняя ошибка: <b>${esc(s.last_error.slice(0, 40))}</b></span>`
+      : "";
+    $stats.innerHTML =
+      `<span>всего <b>${s.total}</b></span>` +
+      `<span>за 24 ч <b>${s.last_24h}</b></span>` +
+      `<span>снято <b>${s.gone ?? 0}</b></span>` +
+      `<span>опросов <b>${s.polls_24h}/${s.expected_24h}</b>${coverTxt}</span>` +
+      `<span>последний опрос <b>${esc(polled)}</b></span>` +
+      failed +
+      lastErr;
+
+    $dot.className = "dot live";
+    render();
+  } catch (e) {
+    $dot.className = "dot err";
+    console.error(e);
+  }
+}
+
+$q.addEventListener("input", () => {
+  query = $q.value.trim().toLowerCase();
+  render();
+});
+
+document.getElementById("chips").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-filter]");
+  if (!btn) return;
+  activeFilter = btn.dataset.filter;
+  document.querySelectorAll("#chips button").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>
