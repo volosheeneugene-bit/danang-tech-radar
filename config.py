@@ -78,6 +78,12 @@ AVAILABILITY_RECHECK_HOURS = max(1, _int("AVAILABILITY_RECHECK_HOURS", 6))
 # Первую проверку «жив ли» делаем вскоре после обнаружения, а не через 6 часов:
 # иначе у быстро проданных лотов время жизни завышено на несколько часов.
 AVAILABILITY_FIRST_MIN = max(1, _int("AVAILABILITY_FIRST_MIN", 30))
+# Потолок пачки за один опрос, чтобы при большой базе не долбить API.
+AVAILABILITY_MAX_BATCH = max(1, _int("AVAILABILITY_MAX_BATCH", 20))
+
+# Лоты без list_id нельзя проверить через detail API: если их 30 дней не видно
+# в ленте, считаем «зависшими» и убираем из активных/медиан.
+STALE_AFTER_DAYS = max(1, _int("STALE_AFTER_DAYS", 30))
 
 # Аналитика цен
 MEDIAN_WINDOW_DAYS = max(1, _int("MEDIAN_WINDOW_DAYS", 30))
@@ -88,6 +94,10 @@ EXPORT_DAYS_MAX = max(1, _int("EXPORT_DAYS_MAX", 365))
 
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Ho_Chi_Minh").strip()
 DRY_RUN = _bool("DRY_RUN", False)
+
+# Внешний watchdog (например, healthchecks.io): GET-пинг после каждого опроса.
+# Пусто — выключено. Если опрос упал, отправляется <url>/fail.
+HEARTBEAT_URL = os.getenv("HEARTBEAT_URL", "").strip()
 
 # Telegram-канал можно поставить на паузу, не удаляя токен:
 # TG_ENABLED=false — сообщения не уходят, но пишутся в ленту и лог.

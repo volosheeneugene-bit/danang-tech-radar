@@ -14,6 +14,8 @@ STORAGE_VALUES = {16, 32, 64, 128, 256, 512, 1024, 2048, 4096}
 STORAGE_RE = re.compile(
     r"\b(\d{1,4})\s*(tb|tib|t|gb|gib|g)\b", re.IGNORECASE
 )
+# «Ram 16GB» — это оперативная память, а не накопитель: из объёма исключаем.
+RAM_RE = re.compile(r"\bram\s*\d{1,4}\s*(?:tb|tib|t|gb|gib|g)\b", re.IGNORECASE)
 
 
 def normalize(text: str) -> str:
@@ -25,17 +27,25 @@ def normalize(text: str) -> str:
     s = re.sub(r"\bair\s*pods?\b", "airpods", s)
     s = re.sub(r"\bmac\s*book\b", "macbook", s)
     s = re.sub(r"\bmac\s*air\b", "macbook air", s)
+    # «M3PRO», «M1Pro», «M2MAX» — слипшиеся чип и суффикс.
+    s = re.sub(r"\bm([1-4])\s*(pro|max|ultra)\b", r"m\1 \2", s)
     s = re.sub(r"\s+", " ", s)
     return s.strip()
 
 
-def parse_storage(text: str) -> int | None:
-    found: list[int] = []
-    for value, unit in STORAGE_RE.findall(normalize(text)):
+def parse_storage(text: str, min_gb: int = 0) -> int | None:
+    """Объём накопителя. Неоднозначность («128G-512G») → None.
+
+    Если в заголовке несколько разных объёмов, непонятно, какой у товара,
+    поэтому лучше не угадывать: такой лот попадёт в общую медиану по модели.
+    """
+    s = RAM_RE.sub(" ", normalize(text))
+    found: set[int] = set()
+    for value, unit in STORAGE_RE.findall(s):
         size = int(value) * (1024 if unit.lower().startswith("t") else 1)
-        if size in STORAGE_VALUES:
-            found.append(size)
-    return max(found) if found else None
+        if size in STORAGE_VALUES and size >= min_gb:
+            found.add(size)
+    return found.pop() if len(found) == 1 else None
 
 
 def _suffix(value: str) -> str:
@@ -108,6 +118,9 @@ def _mac(s: str) -> str:
         chip_match = re.search(r"\b(m[1-4](?:\s+(?:pro|max))?)\b", s)
         size = size_match.group(1) if size_match else ""
         chip = chip_match.group(1) if chip_match else ""
+        # «MacBook 16 M3 Pro» без слова Pro после MacBook — это MacBook Pro.
+        if not kind and chip.endswith(("pro", "max", "ultra")):
+            kind = "pro"
         if not chip:
             # Intel-модели без чипа M-серии различаем по году: Air 2018 ≠ Air M1
             year_match = re.search(r"\b(2017|2018|2019|2020)\b", s)
@@ -159,12 +172,17 @@ def _airpods(s: str) -> str:
 def parse(title: str, body: str = "") -> tuple[str, int | None]:
     """Возвращает (model_key, объём памяти в ГБ)."""
     s = normalize(title)
-    storage = parse_storage(title)
-    if storage is None and body:
-        storage = parse_storage(body)
 
+    key = ""
     for parser in (_airpods, _watch, _ipad, _mac, _iphone):
         key = parser(s)
         if key:
-            return key, storage
-    return "", storage
+            break
+
+    # У Mac 8/16/32 ГБ — это RAM, а не накопитель: такие значения не считаем.
+    min_gb = 128 if key.startswith(("macbook", "imac", "mac ")) else 0
+    storage = parse_storage(title, min_gb=min_gb)
+    if storage is None and body:
+        storage = parse_storage(body, min_gb=min_gb)
+
+    return key, storage

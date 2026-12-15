@@ -296,6 +296,128 @@ class DbTests(unittest.TestCase):
         prices = db.export_prices(days=3650, db_path=self.path)
         self.assertIsInstance(prices, list)
 
+    def test_price_event_stores_old_price(self):
+        db.save_listing(self.con, make_listing(external_id="p1", price=20_000_000))
+        self.con.commit()
+        db.save_listing(self.con, make_listing(external_id="p1", price=17_000_000))
+        self.con.commit()
+
+        prices = db.export_prices(days=3650, db_path=self.path)
+        self.assertEqual(len(prices), 1)
+        self.assertEqual(prices[0]["old_price"], 20_000_000)
+        self.assertEqual(prices[0]["price"], 17_000_000)
+        self.assertEqual(prices[0]["change"], -3_000_000)
+        self.assertEqual(prices[0]["change_percent"], -15.0)
+
+    def test_recent_duplicate_detection(self):
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id="d1",
+                seller="Shop A",
+                model_key="iphone 15",
+                storage_gb=128,
+                price=12_000_000,
+            ),
+        )
+        self.con.commit()
+
+        same = make_listing(
+            external_id="d2",
+            seller="Shop A",
+            model_key="iphone 15",
+            storage_gb=128,
+            price=12_000_000,
+        )
+        self.assertTrue(db.is_recent_duplicate(self.con, same))
+
+        other_seller = make_listing(
+            external_id="d3",
+            seller="Shop B",
+            model_key="iphone 15",
+            storage_gb=128,
+            price=12_000_000,
+        )
+        self.assertFalse(db.is_recent_duplicate(self.con, other_seller))
+
+        no_seller = make_listing(
+            external_id="d4",
+            seller="",
+            model_key="iphone 15",
+            storage_gb=128,
+            price=12_000_000,
+        )
+        self.assertFalse(db.is_recent_duplicate(self.con, no_seller))
+
+    def test_mark_stale_only_old_without_list_id(self):
+        now = db.now_ms()
+        db.save_listing(self.con, make_listing(external_id="s1"))  # без list_id
+        db.save_listing(
+            self.con, make_listing(external_id="s2", list_id="123")
+        )
+        self.con.commit()
+        self.con.execute(
+            "UPDATE listings SET last_seen_at = ? WHERE external_id = 's1'",
+            (now - 40 * 86_400_000,),
+        )
+        self.con.execute(
+            "UPDATE listings SET last_seen_at = ? WHERE external_id = 's2'",
+            (now - 40 * 86_400_000,),
+        )
+        self.con.commit()
+
+        self.assertEqual(db.mark_stale(days=30, db_path=self.path), 1)
+        rows = {
+            r["external_id"]: r["status"]
+            for r in self.con.execute("SELECT external_id, status FROM listings")
+        }
+        self.assertEqual(rows["s1"], "stale")
+        self.assertEqual(rows["s2"], "active")
+
+    def test_daily_snapshot_and_trends(self):
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id="t1",
+                model_key="iphone 13",
+                storage_gb=128,
+                price=10_000_000,
+            ),
+        )
+        self.con.commit()
+
+        self.assertEqual(
+            db.snapshot_daily_stats(day="2026-12-01", db_path=self.path), 1
+        )
+        # Второй вызов за тот же день не плодит дубли.
+        db.snapshot_daily_stats(day="2026-12-01", db_path=self.path)
+        self.con.execute("UPDATE listings SET price = 11_000_000")
+        self.con.commit()
+        db.snapshot_daily_stats(day="2026-12-08", db_path=self.path)
+
+        daily = db.export_daily(days=3650, db_path=self.path)
+        self.assertEqual(len(daily), 2)
+
+        trends = db.model_trends(compare_days=7, db_path=self.path)
+        self.assertEqual(len(trends), 1)
+        self.assertEqual(trends[0]["median_before"], 10_000_000)
+        self.assertEqual(trends[0]["median_now"], 11_000_000)
+        self.assertEqual(trends[0]["change_percent"], 10.0)
+
+    def test_model_confidence(self):
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id="c1",
+                model_key="iphone 9",
+                storage_gb=64,
+                price=5_000_000,
+            ),
+        )
+        self.con.commit()
+        stats = db.model_stats(days=30, min_samples=1, db_path=self.path)
+        self.assertEqual(stats[0]["confidence"], "low")
+
 
 if __name__ == "__main__":
     unittest.main()

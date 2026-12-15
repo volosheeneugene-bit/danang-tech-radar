@@ -22,7 +22,11 @@ jobs:
 
   menubar:
     # Menu-bar приложение собирается на macOS: проверяем, что Swift-код компилируется.
-    runs-on: macos-latest
+    # macos-13 — x86_64: на arm64-раннерах GitHub часто нет свободной ёмкости,
+    # и job висит в очереди. Компиляция Swift от архитектуры не зависит.
+    runs-on: macos-13
+    timeout-minutes: 15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Typecheck menubar app (paths substituted like the installer does)

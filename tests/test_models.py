@@ -71,6 +71,30 @@ class ParseTests(unittest.TestCase):
             models.parse("MacBook Air M2 Ram 16GB/ SSD 512GB")[0],
             "macbook air m2",
         )
+        self.assertEqual(
+            models.parse("MacBook Air M2 Ram 16GB/ SSD 512GB")[1],
+            512,
+        )
+
+    def test_macbook_ram_without_word(self):
+        # «16GB/512GB» у Mac: 16 — RAM, 512 — накопитель.
+        self.assertEqual(models.parse("APPLE MACBOOK AIR 16GB/512GB BẠC")[1], 512)
+
+    def test_macbook_chip_glued_to_suffix(self):
+        # «M3PRO/16inch» без пробелов: это MacBook Pro 16 с чипом M3 Pro.
+        self.assertEqual(
+            models.parse("MACBOOK M3PRO/16inch/18GB/512GB/FULLBOX")[0],
+            "macbook pro 16 m3 pro",
+        )
+        self.assertEqual(
+            models.parse("MacBook Pro 16 inch MK183 M1Pro Ram 32GB/512GB")[0],
+            "macbook pro 16 m1 pro",
+        )
+
+    def test_ambiguous_storage_not_guessed(self):
+        # Два разных накопителя в заголовке: непонятно, какой у лота.
+        self.assertIsNone(models.parse("iPhone 14 Pro Max 128G-512G")[1])
+        self.assertIsNone(models.parse("Apple iPhone 11 64GB/128GB")[1])
 
     def test_macbook_intel_year(self):
         self.assertEqual(

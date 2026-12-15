@@ -87,6 +87,24 @@ def export_prices(days: int = Query(90, ge=1, le=365)) -> Response:
     return _csv_response(db.export_prices(days=days), "prices.csv")
 
 
+@app.get("/api/export/daily.csv")
+def export_daily(days: int = Query(365, ge=1, le=365)) -> Response:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return _csv_response(db.export_daily(days=days), "daily_stats.csv")
+
+
+@app.get("/api/daily")
+def daily(days: int = Query(90, ge=1, le=365)) -> list[dict]:
+    """Дневные снимки медиан: сырые данные для графиков тренда."""
+    return db.export_daily(days=min(days, config.EXPORT_DAYS_MAX))
+
+
+@app.get("/api/trends")
+def trends(days: int = Query(7, ge=1, le=90)) -> list[dict]:
+    """Насколько медианы изменились за N дней (последний снимок vs старый)."""
+    return db.model_trends(compare_days=days)
+
+
 @app.get("/api/export/summary.json")
 def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
     days = min(days, config.EXPORT_DAYS_MAX)
@@ -96,6 +114,7 @@ def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
         "min_samples": config.MEDIAN_MIN_SAMPLES,
         "totals": db.stats(),
         "models": db.model_stats(days=days),
+        "trends": db.model_trends(compare_days=7),
     }
 
 

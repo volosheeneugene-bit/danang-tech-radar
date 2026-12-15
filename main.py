@@ -25,6 +25,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import requests
+
 import config
 import db
 import filters
@@ -36,6 +38,18 @@ log = logging.getLogger("monitor")
 
 MAX_SILENT_FAILURES = 3
 MAX_EMPTY_RUNS = 3
+
+# Статусы detail API, которые означают «лот больше не продаётся».
+GONE_STATUSES = {
+    "sold",
+    "expired",
+    "removed",
+    "deleted",
+    "hidden",
+    "closed",
+    "rejected",
+    "inactive",
+}
 
 _LOCK_HANDLE = None
 
@@ -148,6 +162,45 @@ def is_baseline(con, args) -> bool:
     return db.count_listings(con) == 0
 
 
+def _heartbeat(failed: bool = False) -> None:
+    """Пинг внешнего watchdog (healthchecks.io и подобные).
+
+    Если URL не задан — тихо ничего не делает. Ошибка пинга не должна
+    влиять на сбор данных.
+    """
+    if not config.HEARTBEAT_URL:
+        return
+    url = config.HEARTBEAT_URL.rstrip("/") + ("/fail" if failed else "")
+    try:
+        requests.get(url, timeout=5)
+    except Exception:  # noqa: BLE001
+        log.debug("heartbeat не отправлен", exc_info=True)
+
+
+def _maybe_maintenance(con) -> None:
+    """Раз в сутки: пометить зависшие лоты и сохранить снимок медиан."""
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    # Функции ниже открывают собственные соединения и пишут в базу.
+    # Коммитим накопленное, иначе их ждёт «database is locked».
+    con.commit()
+
+    if db.get_meta(con, "maintenance:stale_day") != today:
+        stale = db.mark_stale(config.STALE_AFTER_DAYS)
+        db.set_meta(con, "maintenance:stale_day", today)
+        if stale:
+            log.info("помечено зависшими (нет в ленте): %d", stale)
+        con.commit()
+
+    if db.get_meta(con, "daily:snapshot_day") != today:
+        count = db.snapshot_daily_stats(
+            day=today, days_window=config.MEDIAN_WINDOW_DAYS
+        )
+        db.set_meta(con, "daily:snapshot_day", today)
+        con.commit()
+        log.info("снимок медиан за %s: %d групп", today, count)
+
+
 def check_availability(con) -> tuple[int, int]:
     """Проверяет пачку сохранённых лотов: живы ли и не изменилась ли цена.
 
@@ -157,8 +210,19 @@ def check_availability(con) -> tuple[int, int]:
     if not config.AVAILABILITY_CHECK or config.AVAILABILITY_BATCH <= 0:
         return 0, 0
 
+    # Пачка подстраивается под размер базы: при 1000 активных лотов пяти
+    # проверок за проход уже не хватит, и очередь будет расти.
+    polls_per_hour = max(1, 60 // max(1, config.POLL_INTERVAL_MIN))
+    per_poll = config.AVAILABILITY_RECHECK_HOURS * polls_per_hour
+    active = db.count_active_checkable()
+    needed = (active + per_poll - 1) // per_poll
+    limit = min(
+        max(config.AVAILABILITY_BATCH, needed),
+        config.AVAILABILITY_MAX_BATCH,
+    )
+
     rows = db.listings_to_check(
-        limit=config.AVAILABILITY_BATCH,
+        limit=limit,
         recheck_hours=config.AVAILABILITY_RECHECK_HOURS,
         first_check_min=config.AVAILABILITY_FIRST_MIN,
     )
@@ -176,6 +240,26 @@ def check_availability(con) -> tuple[int, int]:
             gone += 1
             log.info("снято/продано: %s %s", row["external_id"], (row["title"] or "")[:60])
             continue
+
+        # 404 — не единственный признак: площадка может отдавать 200
+        # с пометкой sold/expired/hidden.
+        status = str(detail.get("status") or "").strip().lower()
+        if status in GONE_STATUSES:
+            db.mark_gone(con, row["id"])
+            gone += 1
+            log.info(
+                "снято/продано (%s): %s %s",
+                status,
+                row["external_id"],
+                (row["title"] or "")[:60],
+            )
+            continue
+        if status and status != "active":
+            log.info(
+                "неизвестный статус %s у %s — считаю живым",
+                status,
+                row["external_id"],
+            )
 
         price = detail.get("price")
         try:
@@ -325,8 +409,20 @@ def poll_once(args) -> int:
                     listing.deal_percent = round(
                         100 * (listing.price - median) / median, 1
                     )
+            # Перезалив: тот же продавец, модель, память и цена в пределах суток.
+            # Сохраняем, но не уведомляем — иначе один товар приходит дважды.
+            duplicate = (
+                not db.listing_exists(con, listing.source, listing.external_id)
+                and db.is_recent_duplicate(con, listing)
+            )
             status, old_price = db.save_listing(con, listing, flags)
-            if status == "seen" or baseline:
+            if duplicate:
+                log.info(
+                    "повтор (перезалив), без уведомления: %s %s",
+                    listing.external_id,
+                    (listing.title or "")[:60],
+                )
+            if status == "seen" or baseline or duplicate:
                 continue
             new_items.append((listing, status, old_price, flags))
 
@@ -343,6 +439,7 @@ def poll_once(args) -> int:
         if newest:
             db.set_meta(con, "chotot:max_posted_at", newest)
         db.set_meta(con, "last_poll_at", db.now_ms())
+        _maybe_maintenance(con)
         con.commit()
         ok = True
 
@@ -374,8 +471,10 @@ def poll_loop(args) -> None:
         started = time.monotonic()
         try:
             poll_once(args)
+            _heartbeat()
         except Exception as exc:  # noqa: BLE001 — цикл не должен падать
             log.exception("ошибка опроса: %s", exc)
+            _heartbeat(failed=True)
 
         delay = config.POLL_INTERVAL_MIN * 60 + random.uniform(
             -config.POLL_JITTER_SEC / 2, config.POLL_JITTER_SEC / 2

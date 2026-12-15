@@ -160,7 +160,8 @@ def format_plain(
 
 def send_message(text: str, *, disable_preview: bool = False) -> bool:
     if not telegram_enabled():
-        log.info("Telegram отключён или не настроен — сообщение только в ленте:\n%s", text)
+        log.info("Telegram отключён или не настроен — сообщение не отправлено")
+        log.debug("Текст сообщения:\n%s", text)
         return False
 
     url = API.format(token=config.TG_BOT_TOKEN, method="sendMessage")

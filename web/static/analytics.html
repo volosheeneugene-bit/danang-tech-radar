@@ -92,6 +92,15 @@
   tbody tr.group-start td { border-top: 2px solid #33455c; }
   tbody tr.group-alt td { background: rgba(255,255,255,.025); }
   td.model .storage { color: var(--accent); font-weight: 600; }
+  .badge {
+    display: inline-block; margin-left: 6px; padding: 1px 6px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    vertical-align: 1px;
+  }
+  .badge.low { color: #e3b341; background: rgba(227,179,65,.12); border: 1px solid rgba(227,179,65,.3); }
+  .med.low { color: var(--muted); font-weight: 500; }
+  .delta.up { color: var(--danger); }
+  .delta.down { color: var(--accent); }
   .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; }
   .note { color: var(--muted); font-size: 12.5px; max-width: 900px; margin: -6px 0 18px; }
   .note b { color: var(--text); }
@@ -132,6 +141,7 @@
     </select>
     <a class="btn" href="/api/export/listings.csv?days=90">CSV: лоты</a>
     <a class="btn" href="/api/export/prices.csv?days=90">CSV: цены</a>
+    <a class="btn" href="/api/export/daily.csv?days=365">CSV: снимки</a>
     <a class="btn" href="/api/export/summary.json?days=90" target="_blank">JSON</a>
     <button class="btn accent" id="copy">Скопировать JSON для ИИ</button>
   </div>
@@ -139,6 +149,7 @@
   <p class="note">
     Медиана считается по <b>активным и снятым</b> лотам с ценой, без позиций «на запчасти».
     Строки с одним лотом тоже показываются — у них «медиана» равна цене этого лота, смотри колонку «Лотов».
+    Метка <span class="badge low">мало данных</span> значит, что лотов меньше трёх: медиана ориентировочная.
     «Частные» — без магазинов (часто дешевле). «Продано» — сколько часов лот провисел
     от публикации до исчезновения; точность растёт по мере накопления проверок.
   </p>
@@ -157,6 +168,25 @@
       </table>
     </div>
     <div class="empty" id="modelsEmpty" hidden>Пока мало данных. Дай монитору сутки-двое.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Динамика медиан
+      <select id="trendDays" style="float:right; margin-top:-4px">
+        <option value="7" selected>за 7 дней</option>
+        <option value="14">за 14 дней</option>
+        <option value="30">за 30 дней</option>
+      </select>
+    </h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Модель</th><th>Медиана сейчас</th><th>Было</th><th>Изменение</th><th>Лотов</th></tr>
+        </thead>
+        <tbody id="trends"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="trendsEmpty" hidden>Появится, когда накопятся снимки за два разных дня.</div>
   </div>
 
   <div class="panel">
@@ -217,9 +247,10 @@ function renderModels() {
     return `
     <tr class="${cls}">
       <td class="model"><a href="/?q=${encodeURIComponent(r.model_key)}">${esc(r.model_key)}</a>
-        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : `<span class="muted">память не указана</span>`}</td>
+        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : `<span class="muted">память не указана</span>`}
+        ${r.confidence === "low" ? `<span class="badge low">мало данных</span>` : ""}</td>
       <td>${r.n}</td>
-      <td class="med">${money(r.median)}</td>
+      <td class="med ${r.confidence === "low" ? "low" : ""}">${money(r.median)}</td>
       <td class="muted">${money(r.p25)} – ${money(r.p75)}</td>
       <td>${r.n_private}</td>
       <td class="private">${r.median_private ? money(r.median_private) : "—"}</td>
@@ -236,6 +267,29 @@ async function loadModels() {
   const res = await fetch(`/api/models?days=${days}&min_samples=${min}`);
   modelRows = await res.json();
   renderModels();
+}
+
+function renderTrends(rows) {
+  $("trends").innerHTML = rows.map(r => {
+    const d = r.change_percent;
+    const cls = d > 0 ? "up" : d < 0 ? "down" : "";
+    const sign = d > 0 ? "+" : "";
+    return `<tr>
+      <td class="model">${esc(r.model_key)}
+        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : ""}</td>
+      <td class="med">${money(r.median_now)}</td>
+      <td class="muted">${money(r.median_before)}</td>
+      <td class="delta ${cls}">${sign}${d}%</td>
+      <td>${r.n}</td>
+    </tr>`;
+  }).join("");
+  $("trendsEmpty").hidden = rows.length > 0;
+}
+
+async function loadTrends() {
+  const days = $("trendDays").value;
+  const rows = await (await fetch(`/api/trends?days=${days}`)).json();
+  renderTrends(rows);
 }
 
 function renderCards(s) {
@@ -270,6 +324,7 @@ async function loadStats() {
 $("q").addEventListener("input", renderModels);
 $("days").addEventListener("change", loadModels);
 $("min").addEventListener("change", loadModels);
+$("trendDays").addEventListener("change", loadTrends);
 
 $("copy").addEventListener("click", async () => {
   const days = $("days").value;
@@ -286,6 +341,7 @@ $("copy").addEventListener("click", async () => {
 
 loadStats();
 loadModels();
+loadTrends();
 loadGone();
 setInterval(loadStats, 30000);
 </script>

@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median as _median
 from typing import Any
@@ -41,10 +41,26 @@ CREATE TABLE IF NOT EXISTS price_events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     listing_id INTEGER NOT NULL REFERENCES listings (id) ON DELETE CASCADE,
     price      INTEGER NOT NULL,
+    old_price  INTEGER,
     at         INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_price_events_listing ON price_events (listing_id, at DESC);
+
+-- Ежедневный снимок медиан: нужен, чтобы видеть тренд цен, а не только «сейчас».
+CREATE TABLE IF NOT EXISTS daily_stats (
+    day            TEXT NOT NULL,
+    model_key      TEXT NOT NULL,
+    storage_gb     INTEGER,
+    n              INTEGER NOT NULL,
+    median         INTEGER NOT NULL,
+    p25            INTEGER,
+    p75            INTEGER,
+    n_private      INTEGER NOT NULL DEFAULT 0,
+    median_private INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats (day, model_key);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -100,6 +116,11 @@ MIGRATIONS = {
     "last_checked_at": "ALTER TABLE listings ADD COLUMN last_checked_at INTEGER",
 }
 
+# Отдельно для истории цен: старая цена нужна, чтобы считать скидку.
+PRICE_EVENT_MIGRATIONS = {
+    "old_price": "ALTER TABLE price_events ADD COLUMN old_price INTEGER",
+}
+
 # Индексы создаём после миграций: колонки появляются только на этом шаге.
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_listings_model ON listings (model_key);
@@ -131,6 +152,12 @@ def init_db(db_path: Path | str | None = None) -> None:
         columns = {row["name"] for row in con.execute("PRAGMA table_info(listings)")}
         for name, sql in MIGRATIONS.items():
             if name not in columns:
+                con.execute(sql)
+        price_columns = {
+            row["name"] for row in con.execute("PRAGMA table_info(price_events)")
+        }
+        for name, sql in PRICE_EVENT_MIGRATIONS.items():
+            if name not in price_columns:
                 con.execute(sql)
         con.executescript(INDEXES)
         con.commit()
@@ -282,8 +309,9 @@ def save_listing(
             "UPDATE listings SET price = ? WHERE id = ?", (new_price, row["id"])
         )
         con.execute(
-            "INSERT INTO price_events (listing_id, price, at) VALUES (?, ?, ?)",
-            (row["id"], new_price, ts),
+            "INSERT INTO price_events (listing_id, price, old_price, at)"
+            " VALUES (?, ?, ?, ?)",
+            (row["id"], new_price, old_price, ts),
         )
         return "price_changed", old_price
 
@@ -379,7 +407,6 @@ def _percentile(values: list[int], part: float) -> int | None:
 def listings_to_check(
     limit: int = 5,
     recheck_hours: int = 6,
-    days: int = 30,
     first_check_min: int = 30,
     db_path: Path | str | None = None,
 ) -> list[dict]:
@@ -387,7 +414,8 @@ def listings_to_check(
 
     Приоритет: те, что не проверялись дольше всех. Свежие лоты получают
     первую проверку через first_check_min минут — так время до продажи
-    не завышается на полный интервал перепроверки.
+    не завышается на полный интервал перепроверки. Возраст лота не ограничен:
+    старые активные объявления тоже нужно перепроверять.
     """
     now = now_ms()
     first_due = now - first_check_min * 60_000
@@ -398,13 +426,12 @@ def listings_to_check(
             " location, posted_at, first_seen_at, model_key, storage_gb,"
             " category, body, seller, flags"
             " FROM listings"
-            " WHERE status = 'active' AND list_id != '' AND first_seen_at >= ?"
+            " WHERE status = 'active' AND list_id != ''"
             " AND (last_checked_at IS NULL"
             "      OR last_checked_at <= ?"
             "      OR (last_checked_at = first_seen_at AND first_seen_at <= ?))"
             " ORDER BY COALESCE(last_checked_at, 0) LIMIT ?",
             (
-                now - days * 86_400_000,
                 now - recheck_hours * 3_600_000,
                 first_due,
                 limit,
@@ -444,11 +471,105 @@ def mark_alive(
     if price and old_price and price != old_price:
         con.execute("UPDATE listings SET price = ? WHERE id = ?", (price, listing_id))
         con.execute(
-            "INSERT INTO price_events (listing_id, price, at) VALUES (?, ?, ?)",
-            (listing_id, price, at),
+            "INSERT INTO price_events (listing_id, price, old_price, at)"
+            " VALUES (?, ?, ?, ?)",
+            (listing_id, price, old_price, at),
         )
         return old_price
     return None
+
+
+def count_active_checkable(db_path: Path | str | None = None) -> int:
+    """Сколько активных лотов вообще можно проверить через detail API."""
+    con = connect(db_path)
+    try:
+        row = con.execute(
+            "SELECT COUNT(*) AS n FROM listings"
+            " WHERE status = 'active' AND list_id != ''"
+        ).fetchone()
+        return int(row["n"])
+    finally:
+        con.close()
+
+
+def mark_stale(
+    days: int = 30,
+    db_path: Path | str | None = None,
+) -> int:
+    """Помечает «зависшие» лоты, которые давно не появлялись в ленте.
+
+    Касается только записей без list_id: их нельзя проверить через detail API,
+    поэтому единственный признак жизни — появление в выдаче. Через 30 дней
+    молчания лот перестаёт считаться активным и не портит медианы.
+    """
+    cutoff = now_ms() - days * 86_400_000
+    con = connect(db_path)
+    try:
+        cur = con.execute(
+            "UPDATE listings SET status = 'stale'"
+            " WHERE status = 'active' AND list_id = '' AND last_seen_at < ?",
+            (cutoff,),
+        )
+        con.commit()
+        return cur.rowcount or 0
+    finally:
+        con.close()
+
+
+def listing_exists(
+    con: sqlite3.Connection,
+    source: str,
+    external_id: str,
+) -> bool:
+    row = con.execute(
+        "SELECT 1 FROM listings WHERE source = ? AND external_id = ?",
+        (source, external_id),
+    ).fetchone()
+    return row is not None
+
+
+def is_recent_duplicate(
+    con: sqlite3.Connection,
+    listing: Any,
+    hours: int = 24,
+) -> bool:
+    """Похоже ли объявление на перезалив того же товара тем же продавцом.
+
+    Признак: тот же продавец, модель, память и цена в пределах последних
+    `hours` часов, но другой external_id. Без продавца не сравниваем — слишком
+    легко склеить разные лоты.
+    """
+    if not listing.model_key or not listing.price:
+        return False
+    seller_id = (listing.seller_id or "").strip()
+    seller = (listing.seller or "").strip()
+    if not seller_id and not seller:
+        return False
+
+    sql = (
+        "SELECT 1 FROM listings"
+        " WHERE source = ? AND external_id != ?"
+        " AND first_seen_at >= ? AND price = ? AND model_key = ?"
+        " AND status != 'stale'"
+    )
+    params: list[Any] = [
+        listing.source,
+        listing.external_id,
+        now_ms() - hours * 3_600_000,
+        listing.price,
+        listing.model_key,
+    ]
+    if listing.storage_gb is not None:
+        sql += " AND storage_gb = ?"
+        params.append(listing.storage_gb)
+    if seller_id:
+        sql += " AND (seller_id = ? OR seller = ?)"
+        params.extend([seller_id, seller])
+    else:
+        sql += " AND seller = ?"
+        params.append(seller)
+    sql += " LIMIT 1"
+    return con.execute(sql, params).fetchone() is not None
 
 
 def _model_rows(days: int, db_path: Path | str | None) -> list[sqlite3.Row]:
@@ -460,7 +581,7 @@ def _model_rows(days: int, db_path: Path | str | None) -> list[sqlite3.Row]:
             " posted_at, first_seen_at, gone_at"
             " FROM listings"
             " WHERE model_key != '' AND price > 0 AND price_valid = 1"
-            " AND first_seen_at >= ?",
+            " AND status != 'stale' AND first_seen_at >= ?",
             (since,),
         ).fetchall()
     finally:
@@ -488,10 +609,12 @@ def _aggregate(
         and r["gone_at"] > r["posted_at"]
     ]
 
+    n = len(prices)
     return {
         "model_key": model_key,
         "storage_gb": storage_gb,
-        "n": len(prices),
+        "n": n,
+        "confidence": "high" if n >= 5 else "medium" if n >= 3 else "low",
         "median": int(_median(prices)),
         "p25": _percentile(prices, 0.25),
         "p75": _percentile(prices, 0.75),
@@ -588,6 +711,111 @@ def model_median(
     return medians.get((model_key, None))
 
 
+def snapshot_daily_stats(
+    day: str | None = None,
+    days_window: int = 30,
+    db_path: Path | str | None = None,
+) -> int:
+    """Сохраняет снимок медиан за сегодня (идемпотентно в пределах дня).
+
+    Снимок хранит 30-дневное скользящее окно на дату: так можно сравнивать
+    «медиана неделю назад → медиана сейчас» и видеть тренд цен.
+    """
+    day = day or datetime.now().strftime("%Y-%m-%d")
+    stats = model_stats(days=days_window, min_samples=1, db_path=db_path)
+    con = connect(db_path)
+    try:
+        con.execute("DELETE FROM daily_stats WHERE day = ?", (day,))
+        con.executemany(
+            "INSERT INTO daily_stats (day, model_key, storage_gb, n, median,"
+            " p25, p75, n_private, median_private)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    day,
+                    s["model_key"],
+                    s["storage_gb"],
+                    s["n"],
+                    s["median"],
+                    s["p25"],
+                    s["p75"],
+                    s["n_private"],
+                    s["median_private"],
+                )
+                for s in stats
+            ],
+        )
+        con.commit()
+        return len(stats)
+    finally:
+        con.close()
+
+
+def export_daily(days: int = 365, db_path: Path | str | None = None) -> list[dict]:
+    """Все дневные снимки медиан (для CSV/анализа трендов)."""
+    since = (date.today() - timedelta(days=days)).isoformat()
+    con = connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT day, model_key, storage_gb, n, median, p25, p75,"
+            " n_private, median_private"
+            " FROM daily_stats WHERE day >= ?"
+            " ORDER BY day DESC, model_key, COALESCE(storage_gb, 0)",
+            (since,),
+        ).fetchall()
+    finally:
+        con.close()
+    return [dict(r) for r in rows]
+
+
+def model_trends(
+    compare_days: int = 7,
+    db_path: Path | str | None = None,
+) -> list[dict]:
+    """Изменение медиан: последний снимок против снимка `compare_days` назад.
+
+    Пока снимков мало (меньше двух дат), возвращает пустой список.
+    """
+    con = connect(db_path)
+    try:
+        latest_row = con.execute("SELECT MAX(day) AS d FROM daily_stats").fetchone()
+        latest = latest_row["d"] if latest_row else None
+        if not latest:
+            return []
+        target = (date.fromisoformat(latest) - timedelta(days=compare_days)).isoformat()
+        before_row = con.execute(
+            "SELECT MAX(day) AS d FROM daily_stats WHERE day <= ?", (target,)
+        ).fetchone()
+        before = before_row["d"] if before_row else None
+        if not before or before == latest:
+            return []
+
+        rows = con.execute(
+            "SELECT a.model_key, a.storage_gb, a.n, a.median AS median_now,"
+            " b.n AS n_before, b.median AS median_before"
+            " FROM daily_stats a"
+            " JOIN daily_stats b"
+            "   ON b.day = ? AND b.model_key = a.model_key"
+            "  AND COALESCE(b.storage_gb, -1) = COALESCE(a.storage_gb, -1)"
+            " WHERE a.day = ? AND b.median > 0",
+            (before, latest),
+        ).fetchall()
+    finally:
+        con.close()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r)
+        d["base_day"] = before
+        d["latest_day"] = latest
+        d["change_percent"] = round(
+            100 * (d["median_now"] - d["median_before"]) / d["median_before"], 1
+        )
+        out.append(d)
+    out.sort(key=lambda x: abs(x["change_percent"]), reverse=True)
+    return out
+
+
 def export_listings(days: int = 90, db_path: Path | str | None = None) -> list[dict]:
     """Плоская таблица для CSV/JSON: всё, что собрали, включая время жизни лота."""
     since = now_ms() - days * 86_400_000
@@ -631,8 +859,8 @@ def export_prices(days: int = 90, db_path: Path | str | None = None) -> list[dic
     con = connect(db_path)
     try:
         rows = con.execute(
-            "SELECT p.at, p.price, l.external_id, l.list_id, l.model_key,"
-            " l.storage_gb, l.title"
+            "SELECT p.at, p.old_price, p.price, l.external_id, l.list_id,"
+            " l.model_key, l.storage_gb, l.title"
             " FROM price_events p JOIN listings l ON l.id = p.listing_id"
             " WHERE p.at >= ? ORDER BY p.at DESC",
             (since,),
@@ -640,13 +868,20 @@ def export_prices(days: int = 90, db_path: Path | str | None = None) -> list[dic
     finally:
         con.close()
 
-    return [
-        {
-            **dict(r),
-            "at_iso": _iso(r["at"]),
-        }
-        for r in rows
-    ]
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["at_iso"] = _iso(r["at"])
+        old = d.get("old_price")
+        new = d.get("price")
+        if old and new and old > 0:
+            d["change"] = new - old
+            d["change_percent"] = round(100 * (new - old) / old, 1)
+        else:
+            d["change"] = ""
+            d["change_percent"] = ""
+        out.append(d)
+    return out
 
 
 def add_notification(
