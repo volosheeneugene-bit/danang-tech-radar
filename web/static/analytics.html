@@ -274,7 +274,7 @@ function renderTrends(rows) {
     const d = r.change_percent;
     const cls = d > 0 ? "up" : d < 0 ? "down" : "";
     const sign = d > 0 ? "+" : "";
-    return `<tr>
+    return `<tr title="Снимок ${r.latest_day} против ${r.base_day}">
       <td class="model">${esc(r.model_key)}
         ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : ""}</td>
       <td class="med">${money(r.median_now)}</td>
