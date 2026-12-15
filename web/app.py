@@ -111,9 +111,12 @@ def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
     return {
         "generated_at": int(time.time() * 1000),
         "days": days,
-        "min_samples": config.MEDIAN_MIN_SAMPLES,
+        # Экспорт отдаёт все группы: у каждой есть n и confidence,
+        # чтобы внешний анализ сам решал, чему доверять.
+        "min_samples": 1,
+        "deal_min_samples": config.MEDIAN_MIN_SAMPLES,
         "totals": db.stats(),
-        "models": db.model_stats(days=days),
+        "models": db.model_stats(days=days, min_samples=1),
         "trends": db.model_trends(compare_days=7),
     }
 
