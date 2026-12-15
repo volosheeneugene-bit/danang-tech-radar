@@ -22,10 +22,10 @@ jobs:
 
   menubar:
     # Menu-bar приложение собирается на macOS: проверяем, что Swift-код компилируется.
-    # macos-13 — x86_64: на arm64-раннерах GitHub часто нет свободной ёмкости,
-    # и job висит в очереди. Компиляция Swift от архитектуры не зависит.
-    runs-on: macos-13
-    timeout-minutes: 15
+    # macos-15-intel — единственный x86_64-образ GitHub (macos-13 отключён в 2025,
+    # а macos-latest — arm64, где раннеры часто недоступны).
+    runs-on: macos-15-intel
+    timeout-minutes: 10
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
