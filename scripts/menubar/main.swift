@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         addItem("Открыть дашборд", "o", #selector(openDashboard))
         addItem("Открыть аналитику", "a", #selector(openAnalytics))
+        addItem("Открыть проданное", "p", #selector(openSold))
         addItem("Открыть ленту уведомлений", "f", #selector(openFeed))
 
         menu.addItem(NSMenuItem.separator())
@@ -162,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openDashboard() { openURL("/") }
     @objc private func openAnalytics() { openURL("/analytics") }
+    @objc private func openSold() { openURL("/sold") }
     @objc private func openFeed() { openURL("/feed") }
 
     private func runLaunchctl(_ arguments: [String]) {

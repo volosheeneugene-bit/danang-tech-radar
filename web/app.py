@@ -59,6 +59,28 @@ def models(
     )
 
 
+@app.get("/api/sold/models")
+def sold_models(
+    days: int = Query(30, ge=1, le=365),
+    min_samples: int = Query(1, ge=0, le=50),
+) -> list[dict]:
+    return db.sold_stats(days=days, min_samples=min_samples)
+
+
+@app.get("/api/sold/listings")
+def sold_listings(
+    days: int = Query(90, ge=1, le=365),
+    limit: int = Query(300, ge=1, le=1000),
+    q: str = "",
+) -> list[dict]:
+    return db.query_sold_listings(days=days, limit=limit, q=q)
+
+
+@app.get("/api/sold/overview")
+def sold_overview(days: int = Query(30, ge=1, le=365)) -> dict:
+    return db.sold_overview(days=days)
+
+
 def _csv_response(rows: list[dict], filename: str) -> Response:
     buffer = io.StringIO()
     if rows:
@@ -85,6 +107,34 @@ def export_listings(days: int = Query(90, ge=1, le=365)) -> Response:
 def export_prices(days: int = Query(90, ge=1, le=365)) -> Response:
     days = min(days, config.EXPORT_DAYS_MAX)
     return _csv_response(db.export_prices(days=days), "prices.csv")
+
+
+@app.get("/api/export/sold.csv")
+def export_sold(days: int = Query(90, ge=1, le=365)) -> Response:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return _csv_response(
+        db.export_listings(days=days, status="gone"), "sold.csv"
+    )
+
+
+@app.get("/api/export/sold_models.csv")
+def export_sold_models(days: int = Query(90, ge=1, le=365)) -> Response:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return _csv_response(
+        db.sold_stats(days=days, min_samples=1), "sold_models.csv"
+    )
+
+
+@app.get("/api/export/sold_summary.json")
+def export_sold_summary(days: int = Query(90, ge=1, le=365)) -> dict:
+    days = min(days, config.EXPORT_DAYS_MAX)
+    return {
+        "generated_at": int(time.time() * 1000),
+        "days": days,
+        "overview": db.sold_overview(days=days),
+        "models": db.sold_stats(days=days, min_samples=1),
+        "listings": db.query_sold_listings(days=days, limit=1000),
+    }
 
 
 @app.get("/api/export/daily.csv")
@@ -124,6 +174,11 @@ def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
 @app.get("/analytics")
 def analytics() -> FileResponse:
     return FileResponse(STATIC_DIR / "analytics.html")
+
+
+@app.get("/sold")
+def sold() -> FileResponse:
+    return FileResponse(STATIC_DIR / "sold.html")
 
 
 @app.get("/feed")

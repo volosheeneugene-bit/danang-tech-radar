@@ -47,7 +47,10 @@
   .card {
     background: var(--panel); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 12px 14px;
+    color: inherit; text-decoration: none;
   }
+  a.card:hover { border-color: var(--accent); }
+  a.card:hover .label { color: var(--accent); }
   .card .label { color: var(--muted); font-size: 12px; }
   .card .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .card .hint { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
@@ -139,6 +142,7 @@
     <h1>Аналитика</h1>
     <span class="sub">Da Nang Tech Radar</span>
     <a class="sub" href="/">← Дашборд</a>
+    <a class="sub" href="/sold">Проданное</a>
     <a class="sub" href="/feed">Лента</a>
   </div>
   <div class="stats" id="stats"></div>
@@ -170,11 +174,11 @@
   </div>
 
   <p class="note">
-    Медиана считается по <b>активным и снятым</b> лотам с ценой, без позиций «на запчасти».
+    Медиана считается по <b>активным предложениям</b> с ценой, без позиций «на запчасти».
     Строки с одним лотом тоже показываются — у них «медиана» равна цене этого лота, смотри колонку «Лотов».
     Метка <span class="badge low">мало данных</span> значит, что лотов меньше трёх: медиана ориентировочная.
-    «Частные» — без магазинов (часто дешевле). «Продано» — сколько часов лот провисел
-    от публикации до исчезновения; точность растёт по мере накопления проверок.
+    «Частные» — без магазинов (часто дешевле). Проданное и сроки жизни лотов — в отдельном окне
+    <a href="/sold" style="color: var(--accent)">«Проданное»</a>.
   </p>
 
   <div class="panel" id="hiddenPanel" hidden>
@@ -195,7 +199,7 @@
         <thead>
           <tr>
             <th>Модель</th><th>Лотов</th><th>Медиана</th><th>P25–P75</th>
-            <th>Частные</th><th>Медиана частных</th><th>Продано</th><th>Часов до снятия</th>
+            <th>Частные</th><th>Медиана частных</th>
           </tr>
         </thead>
         <tbody id="models"></tbody>
@@ -223,19 +227,6 @@
     <div class="empty" id="trendsEmpty" hidden>Появится, когда накопятся снимки за два разных дня.</div>
   </div>
 
-  <div class="panel">
-    <h2>Недавно снятые / проданные</h2>
-    <div class="scroll">
-      <table>
-        <thead>
-          <tr><th>Объявление</th><th>Цена</th><th>Висело</th>
-            <th title="Время, когда проверка обнаружила снятие (проверка раз в 6 ч)">Снято</th></tr>
-        </thead>
-        <tbody id="gone"></tbody>
-      </table>
-    </div>
-    <div class="empty" id="goneEmpty" hidden>Снятых пока нет — проверка наличия только начала работать.</div>
-  </div>
 </main>
 
 <script>
@@ -261,28 +252,6 @@ function esc(s) {
 function money(p) {
   if (!p) return "—";
   return p.toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
-}
-function ago(ms) {
-  if (!ms) return "";
-  const m = Math.floor((Date.now() - ms) / 60000);
-  if (m < 60) return m + " мин";
-  const h = Math.floor(m / 60);
-  if (h < 24) return h + " ч";
-  return Math.floor(h / 24) + " дн";
-}
-function dateTime(ms) {
-  if (!ms) return "—";
-  return new Date(ms)
-    .toLocaleString("ru-RU", {
-      day: "2-digit", month: "2-digit", year: "2-digit",
-      hour: "2-digit", minute: "2-digit",
-    })
-    .replace(",", "");
-}
-function hours(h) {
-  if (h == null) return "—";
-  if (h < 24) return h + " ч";
-  return (h / 24).toFixed(1).replace(".0", "") + " дн";
 }
 
 function renderModels() {
@@ -318,8 +287,6 @@ function renderModels() {
       <td class="muted">${money(r.p25)} – ${money(r.p75)}</td>
       <td>${r.n_private}</td>
       <td class="private">${r.median_private ? money(r.median_private) : "—"}</td>
-      <td>${r.n_gone || "—"}</td>
-      <td>${hours(r.hours_to_gone)}</td>
     </tr>`;
   }).join("");
 
@@ -414,23 +381,8 @@ function renderCards(s) {
     <div class="card"><div class="label">Всего лотов</div><div class="value">${s.total}</div><div class="hint">за 24 ч: ${s.last_24h}</div></div>
     <div class="card"><div class="label">Моделей</div><div class="value">${s.models}</div><div class="hint">с ценой: ${s.with_price}</div></div>
     <div class="card"><div class="label">Магазины</div><div class="value">${s.shops}</div><div class="hint">отдельный флаг, не отсев</div></div>
-    <div class="card"><div class="label">Снято / продано</div><div class="value">${s.gone}</div><div class="hint">проверка каждые 6 ч</div></div>
+    <a class="card" href="/sold" title="Открыть аналитику проданного"><div class="label">Снято / продано →</div><div class="value">${s.gone}</div><div class="hint">проверка каждые 6 ч</div></a>
     <div class="card"><div class="label">Опросы 24 ч</div><div class="value">${s.polls_24h}<span class="muted" style="font-size:14px">/${s.expected_24h}</span></div><div class="hint">ошибок: ${s.polls_failed_24h}</div></div>`;
-}
-
-async function loadGone() {
-  const res = await fetch("/api/listings?status=gone&limit=40");
-  const rows = await res.json();
-  $("gone").innerHTML = rows.map(r => {
-    const lifetime = r.gone_at && r.posted_at ? (r.gone_at - r.posted_at) / 3600000 : null;
-    return `<tr>
-      <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></td>
-      <td>${money(r.price)}</td>
-      <td>${hours(lifetime ? Math.round(lifetime) : null)}</td>
-      <td class="muted" title="${ago(r.gone_at)} назад">${dateTime(r.gone_at)}</td>
-    </tr>`;
-  }).join("");
-  $("goneEmpty").hidden = rows.length > 0;
 }
 
 async function loadStats() {
@@ -477,7 +429,6 @@ loadStats();
 renderHidden();
 loadModels();
 loadTrends();
-loadGone();
 setInterval(loadStats, 30000);
 </script>
 </body>

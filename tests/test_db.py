@@ -233,6 +233,70 @@ class DbTests(unittest.TestCase):
         rows = db.query_listings(status="gone", limit=10, db_path=self.path)
         self.assertEqual([r["external_id"] for r in rows], ["g1", "g2"])
 
+    def test_sold_stats_use_gone_window_and_compare_active(self):
+        now = db.now_ms()
+        for ext, price in (("a1", 19_000_000), ("a2", 21_000_000)):
+            db.save_listing(
+                self.con,
+                make_listing(
+                    external_id=ext,
+                    model_key="iphone 14 pro",
+                    storage_gb=128,
+                    price=price,
+                ),
+            )
+        sold = [
+            ("s1", 16_000_000, 10, 10),
+            ("s2", 18_000_000, 48, 48),
+            ("s3", 15_000_000, 40 * 24, 100),  # старше окна в 30 дней
+        ]
+        for ext, price, gone_hours, lifetime in sold:
+            db.save_listing(
+                self.con,
+                make_listing(
+                    external_id=ext,
+                    model_key="iphone 14 pro",
+                    storage_gb=128,
+                    price=price,
+                    posted_at=now - (gone_hours + lifetime) * 3_600_000,
+                ),
+            )
+        self.con.commit()
+        for ext, _price, gone_hours, _lifetime in sold:
+            lid = self.con.execute(
+                "SELECT id FROM listings WHERE external_id = ?", (ext,)
+            ).fetchone()["id"]
+            self.con.execute(
+                "UPDATE listings SET status = 'gone', gone_at = ? WHERE id = ?",
+                (now - gone_hours * 3_600_000, lid),
+            )
+        self.con.commit()
+
+        # Активная аналитика больше не смешивается с проданным.
+        active = db.model_stats(days=30, min_samples=1, db_path=self.path)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["n"], 2)
+        self.assertEqual(active[0]["median"], 20_000_000)
+
+        stats = db.sold_stats(days=30, min_samples=1, db_path=self.path)
+        self.assertEqual(len(stats), 1)
+        row = stats[0]
+        self.assertEqual(row["n"], 2)  # старое снятие вне окна
+        self.assertEqual(row["median"], 17_000_000)
+        self.assertEqual(row["n_gone"], 2)
+        self.assertEqual(row["fast_share"], 50)
+        self.assertEqual(row["active_median"], 20_000_000)
+        self.assertEqual(row["discount_percent"], -15.0)
+
+        overview = db.sold_overview(days=30, db_path=self.path)
+        self.assertEqual(overview["total"], 2)
+        self.assertEqual(overview["median_price"], 17_000_000)
+        self.assertEqual(overview["median_hours"], 29)
+
+        listed = db.query_sold_listings(days=30, db_path=self.path)
+        self.assertEqual([r["external_id"] for r in listed], ["s1", "s2"])
+        self.assertAlmostEqual(listed[0]["hours_on_market"], 10.0)
+
     def test_model_stats_by_storage_and_fallback(self):
         now = db.now_ms()
         samples = [

@@ -381,6 +381,93 @@ def query_listings(
     return out
 
 
+def query_sold_listings(
+    days: int = 90,
+    limit: int = 300,
+    q: str = "",
+    db_path: Path | str | None = None,
+) -> list[dict]:
+    """Проданные лоты за период, свежие сверху (по дате снятия)."""
+    since = now_ms() - days * 86_400_000
+    sql = (
+        "SELECT * FROM listings WHERE status = 'gone'"
+        " AND COALESCE(gone_at, first_seen_at) >= ?"
+    )
+    params: list[Any] = [since]
+    if q:
+        sql += " AND (lower(title) LIKE ? OR model_key LIKE ?)"
+        params.extend([f"%{q.lower()}%", f"%{q.lower()}%"])
+    sql += " ORDER BY COALESCE(gone_at, first_seen_at) DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 1000)))
+
+    con = connect(db_path)
+    try:
+        rows = con.execute(sql, params).fetchall()
+    finally:
+        con.close()
+
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["flags"] = json.loads(d.get("flags") or "[]")
+        except json.JSONDecodeError:
+            d["flags"] = []
+        try:
+            d["images"] = json.loads(d.get("images") or "[]")
+        except json.JSONDecodeError:
+            d["images"] = []
+        if d.get("gone_at") and d.get("posted_at") and d["gone_at"] > d["posted_at"]:
+            d["hours_on_market"] = round(
+                (d["gone_at"] - d["posted_at"]) / 3_600_000, 1
+            )
+        else:
+            d["hours_on_market"] = None
+        out.append(d)
+    return out
+
+
+def sold_overview(days: int = 30, db_path: Path | str | None = None) -> dict:
+    """Сводка по проданному для карточек: сколько, как быстро, за сколько."""
+    since = now_ms() - days * 86_400_000
+    day_ago = now_ms() - 86_400_000
+    con = connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT price, posted_at, first_seen_at, gone_at"
+            " FROM listings WHERE status = 'gone'"
+            " AND COALESCE(gone_at, first_seen_at) >= ?",
+            (since,),
+        ).fetchall()
+    finally:
+        con.close()
+
+    lifetimes = [
+        (r["gone_at"] - r["posted_at"]) / 3_600_000
+        for r in rows
+        if r["gone_at"] and r["posted_at"] and r["gone_at"] > r["posted_at"]
+    ]
+    prices = [int(r["price"]) for r in rows if r["price"] and r["price"] > 0]
+    return {
+        "days": days,
+        "total": len(rows),
+        "last_24h": sum(
+            1
+            for r in rows
+            if (r["gone_at"] or r["first_seen_at"] or 0) >= day_ago
+        ),
+        "with_price": len(prices),
+        "median_price": int(_median(prices)) if prices else None,
+        "median_hours": int(_median(lifetimes)) if lifetimes else None,
+        "fast_share": (
+            round(100 * sum(1 for h in lifetimes if h <= 24) / len(lifetimes))
+            if lifetimes
+            else None
+        ),
+        "n_lifetimes": len(lifetimes),
+    }
+
+
 def price_history(listing_id: int, db_path: Path | str | None = None) -> list[dict]:
     con = connect(db_path)
     try:
@@ -578,17 +665,41 @@ def is_recent_duplicate(
     return con.execute(sql, params).fetchone() is not None
 
 
-def _model_rows(days: int, db_path: Path | str | None) -> list[sqlite3.Row]:
+def _model_rows(
+    days: int,
+    db_path: Path | str | None,
+    status: str | None = "active",
+) -> list[sqlite3.Row]:
     since = now_ms() - days * 86_400_000
+    where = [
+        "model_key != ''",
+        "price > 0",
+        "price_valid = 1",
+        "status != 'stale'",
+    ]
+    params: list[Any] = []
+    if status == "gone":
+        # Проданное фильтруем по дате снятия: вещь могла висеть месяц,
+        # а продаться сегодня — она должна попасть в отчёт за сегодня.
+        where.append("status = 'gone'")
+        where.append("COALESCE(gone_at, first_seen_at) >= ?")
+        params.append(since)
+    elif status:
+        where.append("status = ?")
+        params.append(status)
+        where.append("first_seen_at >= ?")
+        params.append(since)
+    else:
+        where.append("first_seen_at >= ?")
+        params.append(since)
+
     con = connect(db_path)
     try:
         return con.execute(
             "SELECT model_key, storage_gb, price, is_shop, condition, status,"
             " posted_at, first_seen_at, gone_at"
-            " FROM listings"
-            " WHERE model_key != '' AND price > 0 AND price_valid = 1"
-            " AND status != 'stale' AND first_seen_at >= ?",
-            (since,),
+            " FROM listings WHERE " + " AND ".join(where),
+            params,
         ).fetchall()
     finally:
         con.close()
@@ -629,7 +740,10 @@ def _aggregate(
         "n_private": len(private),
         "median_private": int(_median(private)) if len(private) >= 2 else None,
         "n_gone": len(gone_lifetimes),
+        "n_fast_24h": sum(1 for h in gone_lifetimes if h <= 24),
         "hours_to_gone": int(_median(gone_lifetimes)) if gone_lifetimes else None,
+        "hours_p25": int(_percentile(gone_lifetimes, 0.25)) if gone_lifetimes else None,
+        "hours_p75": int(_percentile(gone_lifetimes, 0.75)) if gone_lifetimes else None,
     }
 
 
@@ -654,15 +768,19 @@ def model_stats(
     days: int = 30,
     min_samples: int = 3,
     db_path: Path | str | None = None,
+    status: str | None = "active",
 ) -> list[dict]:
     """Медиана и квартили по модели и объёму памяти.
 
     Объём памяти важен: iPhone 14 Pro Max 128 ГБ и 256 ГБ — разные рынки.
     Если по конкретному объёму мало данных, он просто не попадает в таблицу;
     для уведомлений есть общая медиана по модели (см. model_medians).
+
+    По умолчанию считаются только активные предложения. `status=None`
+    вернёт смешанную выборку, `status="gone"` — проданное (см. sold_stats).
     """
     groups: dict[tuple[str, int | None], list[sqlite3.Row]] = {}
-    for row in _model_rows(days, db_path):
+    for row in _model_rows(days, db_path, status=status):
         groups.setdefault((row["model_key"], row["storage_gb"]), []).append(row)
 
     out: list[dict] = []
@@ -670,6 +788,52 @@ def model_stats(
         stats = _aggregate(items, key, storage, min_samples)
         if stats:
             out.append(stats)
+
+    out.sort(key=_model_sort_key)
+    return out
+
+
+def sold_stats(
+    days: int = 30,
+    min_samples: int = 1,
+    db_path: Path | str | None = None,
+) -> list[dict]:
+    """Аналитика проданного: цена снятия, срок жизни и сравнение с рынком.
+
+    Проданное фильтруется по дате снятия, а не по дате публикации: лот мог
+    висеть месяц, но уйти сегодня — он относится к сегодняшнему рынку.
+    `discount_percent` < 0 значит, что проданное дешевле текущих предложений.
+    """
+    groups: dict[tuple[str, int | None], list[sqlite3.Row]] = {}
+    for row in _model_rows(days, db_path, status="gone"):
+        groups.setdefault((row["model_key"], row["storage_gb"]), []).append(row)
+
+    active = {
+        (s["model_key"], s["storage_gb"]): s["median"]
+        for s in model_stats(days=days, min_samples=1, db_path=db_path)
+    }
+    active_by_model: dict[str, int] = {}
+    for (key, _storage), median in active.items():
+        active_by_model.setdefault(key, median)
+
+    out: list[dict] = []
+    for (key, storage), items in groups.items():
+        stats = _aggregate(items, key, storage, min_samples)
+        if not stats:
+            continue
+        active_median = active.get((key, storage)) or active_by_model.get(key)
+        stats["active_median"] = active_median
+        stats["discount_percent"] = (
+            round(100 * (stats["median"] - active_median) / active_median, 1)
+            if active_median
+            else None
+        )
+        stats["fast_share"] = (
+            round(100 * stats["n_fast_24h"] / stats["n_gone"])
+            if stats["n_gone"]
+            else None
+        )
+        out.append(stats)
 
     out.sort(key=_model_sort_key)
     return out
@@ -822,16 +986,37 @@ def model_trends(
     return out
 
 
-def export_listings(days: int = 90, db_path: Path | str | None = None) -> list[dict]:
-    """Плоская таблица для CSV/JSON: всё, что собрали, включая время жизни лота."""
+def export_listings(
+    days: int = 90,
+    db_path: Path | str | None = None,
+    status: str = "",
+) -> list[dict]:
+    """Плоская таблица для CSV/JSON: всё, что собрали, включая время жизни лота.
+
+    `status="gone"` — только проданное, окно считается по дате снятия.
+    """
     since = now_ms() - days * 86_400_000
     con = connect(db_path)
     try:
-        rows = con.execute(
-            "SELECT * FROM listings WHERE first_seen_at >= ?"
-            " ORDER BY first_seen_at DESC",
-            (since,),
-        ).fetchall()
+        if status == "gone":
+            rows = con.execute(
+                "SELECT * FROM listings WHERE status = 'gone'"
+                " AND COALESCE(gone_at, first_seen_at) >= ?"
+                " ORDER BY COALESCE(gone_at, first_seen_at) DESC",
+                (since,),
+            ).fetchall()
+        elif status:
+            rows = con.execute(
+                "SELECT * FROM listings WHERE first_seen_at >= ? AND status = ?"
+                " ORDER BY first_seen_at DESC",
+                (since, status),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM listings WHERE first_seen_at >= ?"
+                " ORDER BY first_seen_at DESC",
+                (since,),
+            ).fetchall()
     finally:
         con.close()
 

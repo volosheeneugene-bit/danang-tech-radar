@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проданное · Da Nang Tech Radar</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #151b24;
+    --panel-2: #1b2230;
+    --border: #24303f;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --price: #ffb454;
+    --accent: #4cc38a;
+    --danger: #f85149;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 60px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; padding: 14px 20px;
+    background: rgba(13, 17, 23, .88);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .brand .sub { color: var(--muted); font-size: 12.5px; }
+  .brand a.sub { text-decoration: none; }
+  .brand a.sub:hover { color: var(--text); }
+  .stats { display: flex; gap: 18px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+  .stats b { color: var(--text); font-weight: 600; }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 14px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; }
+  .card .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .hint { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  input[type="search"] {
+    flex: 1 1 220px; min-width: 180px;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px;
+    padding: 9px 13px; font-size: 14px; outline: none;
+  }
+  input[type="search"]:focus { border-color: #3a4a5f; }
+  input::placeholder { color: #5f6b7a; }
+  select {
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 9px 11px; font-size: 13px;
+  }
+  .btn {
+    display: inline-block; text-decoration: none;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 9px 13px;
+    font-size: 13px; cursor: pointer; transition: all .15s;
+  }
+  .btn:hover { border-color: #3a4a5f; background: var(--panel-2); }
+  .btn.accent { color: var(--accent); border-color: rgba(76,195,138,.35); }
+
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 18px; }
+  .panel h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 13px 15px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; white-space: nowrap; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--panel); }
+  th:first-child, td:first-child { text-align: left; }
+  tbody tr:hover { background: var(--panel-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.model a { color: var(--text); text-decoration: none; }
+  td.model a:hover { color: var(--accent); }
+  .med { color: var(--price); font-weight: 600; }
+  .muted { color: var(--muted); }
+  tbody tr.group-start td { border-top: 2px solid #33455c; }
+  tbody tr.group-alt td { background: rgba(255,255,255,.025); }
+  td.model .storage { color: var(--accent); font-weight: 600; }
+  .badge {
+    display: inline-block; margin-left: 6px; padding: 1px 6px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    vertical-align: 1px;
+  }
+  .badge.low { color: #e3b341; background: rgba(227,179,65,.12); border: 1px solid rgba(227,179,65,.3); }
+  .delta.up { color: var(--danger); }
+  .delta.down { color: var(--accent); }
+  .model-toggle { display: inline-block; width: 34px; margin-right: 8px; vertical-align: middle; }
+  .switch { position: relative; display: inline-block; width: 34px; height: 20px; vertical-align: middle; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch .slider {
+    position: absolute; inset: 0; background: #334155;
+    border-radius: 999px; transition: background .15s;
+  }
+  .switch .slider::before {
+    content: ""; position: absolute; width: 14px; height: 14px;
+    left: 3px; top: 3px; background: #fff; border-radius: 50%;
+    transition: transform .15s;
+  }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(14px); }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px;
+    cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip .chip-eye { opacity: .7; margin-right: 4px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; }
+  .note { color: var(--muted); font-size: 12.5px; max-width: 900px; margin: -6px 0 18px; }
+  .note b { color: var(--text); }
+  @media (max-width: 620px) {
+    .stats { gap: 12px; }
+    th, td { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Проданное</h1>
+    <span class="sub">Da Nang Tech Radar</span>
+    <a class="sub" href="/">← Дашборд</a>
+    <a class="sub" href="/analytics">Аналитика</a>
+    <a class="sub" href="/feed">Лента</a>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<main>
+  <div class="cards" id="cards"></div>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Фильтр: iphone 14, macbook air…" autocomplete="off">
+    <select id="days">
+      <option value="7">7 дней</option>
+      <option value="30" selected>30 дней</option>
+      <option value="90">90 дней</option>
+      <option value="365">365 дней</option>
+    </select>
+    <select id="min">
+      <option value="1" selected>мин. 1 лот</option>
+      <option value="2">мин. 2 лота</option>
+      <option value="3">мин. 3 лота</option>
+      <option value="5">мин. 5 лотов</option>
+    </select>
+    <a class="btn" id="csvSold" href="/api/export/sold.csv?days=30">CSV: проданное</a>
+    <a class="btn" id="csvModels" href="/api/export/sold_models.csv?days=30">CSV: медианы</a>
+    <a class="btn" id="jsonBtn" href="/api/export/sold_summary.json?days=30" target="_blank">JSON</a>
+  </div>
+
+  <p class="note">
+    Здесь только <b>снятые с публикации</b> лоты — то, что ушло с рынка.
+    Точную дату продажи Chợ Tốt не сообщает: время снятия — это момент,
+    когда проверка (раз в 6 часов) обнаружила пропажу. Цена — последняя
+    запрошенная, а не обязательно финальная сделка. «Срок» — от публикации
+    до обнаружения снятия. «Разница» — насколько проданная цена отличается
+    от текущей медианы активных лотов: минус значит, что ушло дешевле рынка.
+  </p>
+
+  <div class="panel" id="hiddenPanel" hidden>
+    <h2>Скрытые модели <span class="muted" id="hiddenCount"></span>
+      <button class="btn" id="showAll" style="float:right; margin-top:-4px">Показать все</button>
+    </h2>
+    <div class="chips" id="hiddenChips"></div>
+    <p class="note" style="margin:6px 0 0">
+      Эти модели скрыты и здесь, и в аналитике. Нажми на название, чтобы вернуть.
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>Проданное по моделям</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Модель</th><th>Продано</th><th>Медиана</th><th>P25–P75</th>
+            <th title="Медиана срока: от публикации до снятия">Срок</th>
+            <th title="Доля лотов, снятых в первые сутки">Быстро</th>
+            <th title="Медиана цен активных лотов той же модели и памяти">Активные</th>
+            <th title="Проданная цена относительно активных">Разница</th>
+          </tr>
+        </thead>
+        <tbody id="models"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="modelsEmpty" hidden>Проданных пока нет — проверка наличия только начала работать.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Все проданные</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Объявление</th><th>Модель</th><th>Цена</th><th>Висело</th>
+            <th title="Время, когда проверка обнаружила снятие (проверка раз в 6 ч)">Снято</th></tr>
+        </thead>
+        <tbody id="listings"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="listingsEmpty" hidden>Пока пусто.</div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let soldRows = [];
+let listingRows = [];
+const HIDDEN_KEY = "danang.hiddenModels.v1";
+let hiddenModels = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]");
+  if (Array.isArray(saved)) {
+    hiddenModels = new Set(saved.filter(x => typeof x === "string"));
+  }
+} catch (e) {
+  hiddenModels = new Set();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function money(p) {
+  if (!p) return "—";
+  return p.toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
+}
+function ago(ms) {
+  if (!ms) return "";
+  const m = Math.floor((Date.now() - ms) / 60000);
+  if (m < 60) return m + " мин";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + " ч";
+  return Math.floor(h / 24) + " дн";
+}
+function dateTime(ms) {
+  if (!ms) return "—";
+  return new Date(ms)
+    .toLocaleString("ru-RU", {
+      day: "2-digit", month: "2-digit", year: "2-digit",
+      hour: "2-digit", minute: "2-digit",
+    })
+    .replace(",", "");
+}
+function hours(h) {
+  if (h == null) return "—";
+  if (h < 24) return h + " ч";
+  return (h / 24).toFixed(1).replace(".0", "") + " дн";
+}
+
+function renderCards(o) {
+  const fast = o.fast_share == null ? "—" : o.fast_share + "%";
+  $("cards").innerHTML = `
+    <div class="card"><div class="label">Продано</div><div class="value">${o.total}</div><div class="hint">за ${o.days} дн</div></div>
+    <div class="card"><div class="label">Снято за 24 ч</div><div class="value">${o.last_24h}</div><div class="hint">по дате обнаружения</div></div>
+    <div class="card"><div class="label">Медиана цены</div><div class="value" style="font-size:18px">${money(o.median_price)}</div><div class="hint">последняя запрошенная</div></div>
+    <div class="card"><div class="label">Медиана срока</div><div class="value">${hours(o.median_hours)}</div><div class="hint">от публикации до снятия</div></div>
+    <div class="card"><div class="label">Ушло за сутки</div><div class="value">${fast}</div><div class="hint">лоты, снятые ≤ 24 ч</div></div>`;
+}
+
+function saveHidden() {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenModels]));
+  } catch (e) {
+    // Приватный режим: выбор просто не запомнится.
+  }
+}
+
+function renderHidden() {
+  const keys = [...hiddenModels].sort((a, b) => a.localeCompare(b, "ru"));
+  $("hiddenPanel").hidden = keys.length === 0;
+  $("hiddenCount").textContent = keys.length ? `· ${keys.length}` : "";
+  $("hiddenChips").innerHTML = keys.map(k =>
+    `<button class="chip" data-show="${esc(k)}" title="Показать модель снова">
+      <span class="chip-eye">↺</span>${esc(k)}
+    </button>`
+  ).join("");
+}
+
+function renderModels() {
+  const q = $("q").value.trim().toLowerCase();
+  const available = soldRows.filter(r => !hiddenModels.has(r.model_key));
+  const rows = available.filter(r => !q || r.model_key.includes(q));
+
+  let prevModel = null;
+  let groupIndex = -1;
+  $("models").innerHTML = rows.map(r => {
+    const start = r.model_key !== prevModel;
+    if (start) { groupIndex += 1; prevModel = r.model_key; }
+    const cls = [
+      start && groupIndex > 0 ? "group-start" : "",
+      groupIndex % 2 ? "group-alt" : "",
+    ].filter(Boolean).join(" ");
+    const d = r.discount_percent;
+    const dcls = d == null ? "" : d > 0 ? "up" : d < 0 ? "down" : "";
+    const ds = d == null ? "—" : (d > 0 ? "+" : "") + d + "%";
+    return `
+    <tr class="${cls}">
+      <td class="model">
+        <span class="model-toggle">
+          ${start ? `<label class="switch" title="Показывать модель. Выключи, чтобы скрыть">
+            <input type="checkbox" checked data-hide="${esc(r.model_key)}"
+                   aria-label="Показывать ${esc(r.model_key)}">
+            <span class="slider"></span>
+          </label>` : ""}
+        </span>
+        ${esc(r.model_key)}
+        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : `<span class="muted">память не указана</span>`}
+        ${r.confidence === "low" ? `<span class="badge low">мало данных</span>` : ""}</td>
+      <td>${r.n}</td>
+      <td class="med ${r.confidence === "low" ? "muted" : ""}">${money(r.median)}</td>
+      <td class="muted">${money(r.p25)} – ${money(r.p75)}</td>
+      <td title="P25–P75: ${hours(r.hours_p25)} – ${hours(r.hours_p75)}">${hours(r.hours_to_gone)}</td>
+      <td>${r.fast_share == null ? "—" : r.fast_share + "%"}</td>
+      <td class="muted">${money(r.active_median)}</td>
+      <td class="delta ${dcls}">${ds}</td>
+    </tr>`;
+  }).join("");
+
+  const empty = $("modelsEmpty");
+  empty.hidden = rows.length > 0;
+  if (!rows.length) {
+    empty.textContent =
+      soldRows.length === 0 ? "Проданных пока нет — проверка наличия только начала работать." :
+      available.length === 0 ? "Все модели скрыты — верни их в блоке «Скрытые модели»." :
+      "Ничего не найдено по фильтру.";
+  }
+}
+
+function renderListings() {
+  const q = $("q").value.trim().toLowerCase();
+  const rows = listingRows.filter(r => {
+    if (hiddenModels.has(r.model_key)) return false;
+    if (!q) return true;
+    return (r.model_key || "").includes(q) || (r.title || "").toLowerCase().includes(q);
+  });
+  $("listings").innerHTML = rows.map(r => `
+    <tr>
+      <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></td>
+      <td class="muted">${esc(r.model_key || "—")}${r.storage_gb ? ` · ${r.storage_gb} ГБ` : ""}</td>
+      <td class="med">${money(r.price)}</td>
+      <td>${hours(r.hours_on_market == null ? null : Math.round(r.hours_on_market))}</td>
+      <td class="muted" title="${ago(r.gone_at)} назад">${dateTime(r.gone_at)}</td>
+    </tr>`).join("");
+  $("listingsEmpty").hidden = rows.length > 0;
+  if (!rows.length) {
+    $("listingsEmpty").textContent = listingRows.length
+      ? "Ничего не найдено по фильтру."
+      : "Пока пусто.";
+  }
+}
+
+function refresh() {
+  renderModels();
+  renderHidden();
+  renderListings();
+}
+
+function hideModel(key) {
+  hiddenModels.add(key);
+  saveHidden();
+  refresh();
+}
+function showModel(key) {
+  hiddenModels.delete(key);
+  saveHidden();
+  refresh();
+}
+
+async function load() {
+  const days = $("days").value;
+  const min = $("min").value;
+  $("csvSold").href = `/api/export/sold.csv?days=${days}`;
+  $("csvModels").href = `/api/export/sold_models.csv?days=${days}`;
+  $("jsonBtn").href = `/api/export/sold_summary.json?days=${days}`;
+
+  const [overview, models, listings] = await Promise.all([
+    fetch(`/api/sold/overview?days=${days}`).then(r => r.json()),
+    fetch(`/api/sold/models?days=${days}&min_samples=${min}`).then(r => r.json()),
+    fetch(`/api/sold/listings?days=${days}&limit=1000`).then(r => r.json()),
+  ]);
+  renderCards(overview);
+  soldRows = models;
+  listingRows = listings;
+  refresh();
+}
+
+$("q").addEventListener("input", refresh);
+$("days").addEventListener("change", load);
+$("min").addEventListener("change", load);
+
+$("models").addEventListener("change", (e) => {
+  const input = e.target.closest("input[data-hide]");
+  if (!input || input.checked) return;
+  hideModel(input.dataset.hide);
+});
+
+$("hiddenChips").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-show]");
+  if (chip) showModel(chip.dataset.show);
+});
+
+$("showAll").addEventListener("click", () => {
+  hiddenModels.clear();
+  saveHidden();
+  refresh();
+});
+
+renderHidden();
+load();
+</script>
+</body>
+</html>
