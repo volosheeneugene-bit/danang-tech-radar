@@ -3,7 +3,9 @@
 Все значимые изменения проекта. Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-16
+
+Окно «Проданное» и разделение активной аналитики и проданного.
 
 ### Добавлено
 
