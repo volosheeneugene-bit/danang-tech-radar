@@ -334,6 +334,7 @@ def query_listings(
     since_ms: int = 0,
     source: str = "",
     status: str = "",
+    db_path: Path | str | None = None,
 ) -> list[dict]:
     sql = "SELECT * FROM listings WHERE 1 = 1"
     params: list[Any] = []
@@ -351,10 +352,15 @@ def query_listings(
         sql += " AND status = ?"
         params.append(status)
 
-    sql += " ORDER BY first_seen_at DESC LIMIT ?"
+    # Снятые/проданные показываем по дате снятия: «недавно проданные» —
+    # это последние по времени исчезновения, а не по времени публикации.
+    if status == "gone":
+        sql += " ORDER BY COALESCE(gone_at, first_seen_at) DESC LIMIT ?"
+    else:
+        sql += " ORDER BY first_seen_at DESC LIMIT ?"
     params.append(max(1, min(int(limit), 1000)))
 
-    con = connect()
+    con = connect(db_path)
     try:
         rows = con.execute(sql, params).fetchall()
     finally:

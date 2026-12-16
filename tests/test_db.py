@@ -202,6 +202,37 @@ class DbTests(unittest.TestCase):
         self.assertEqual(row["status"], "gone")
         self.assertIsNotNone(row["gone_at"])
 
+    def test_gone_listings_sorted_by_gone_at(self):
+        for ext in ("g1", "g2", "g3"):
+            db.save_listing(self.con, make_listing(external_id=ext))
+        self.con.commit()
+        ids = {
+            r["external_id"]: r["id"]
+            for r in self.con.execute("SELECT id, external_id FROM listings")
+        }
+        now = db.now_ms()
+        # g1 опубликован раньше g2, но снят позже — в списке он должен быть первым.
+        self.con.execute(
+            "UPDATE listings SET first_seen_at = ? WHERE id = ?",
+            (now - 3000, ids["g1"]),
+        )
+        self.con.execute(
+            "UPDATE listings SET first_seen_at = ? WHERE id = ?",
+            (now - 2000, ids["g2"]),
+        )
+        self.con.execute(
+            "UPDATE listings SET status = 'gone', gone_at = ? WHERE id = ?",
+            (now - 1000, ids["g2"]),
+        )
+        self.con.execute(
+            "UPDATE listings SET status = 'gone', gone_at = ? WHERE id = ?",
+            (now - 500, ids["g1"]),
+        )
+        self.con.commit()
+
+        rows = db.query_listings(status="gone", limit=10, db_path=self.path)
+        self.assertEqual([r["external_id"] for r in rows], ["g1", "g2"])
+
     def test_model_stats_by_storage_and_fallback(self):
         now = db.now_ms()
         samples = [

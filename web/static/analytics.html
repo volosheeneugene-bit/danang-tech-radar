@@ -228,7 +228,8 @@
     <div class="scroll">
       <table>
         <thead>
-          <tr><th>Объявление</th><th>Цена</th><th>Висело</th><th>Снято</th></tr>
+          <tr><th>Объявление</th><th>Цена</th><th>Висело</th>
+            <th title="Время, когда проверка обнаружила снятие (проверка раз в 6 ч)">Снято</th></tr>
         </thead>
         <tbody id="gone"></tbody>
       </table>
@@ -268,6 +269,15 @@ function ago(ms) {
   const h = Math.floor(m / 60);
   if (h < 24) return h + " ч";
   return Math.floor(h / 24) + " дн";
+}
+function dateTime(ms) {
+  if (!ms) return "—";
+  return new Date(ms)
+    .toLocaleString("ru-RU", {
+      day: "2-digit", month: "2-digit", year: "2-digit",
+      hour: "2-digit", minute: "2-digit",
+    })
+    .replace(",", "");
 }
 function hours(h) {
   if (h == null) return "—";
@@ -417,7 +427,7 @@ async function loadGone() {
       <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></td>
       <td>${money(r.price)}</td>
       <td>${hours(lifetime ? Math.round(lifetime) : null)}</td>
-      <td class="muted">${ago(r.gone_at)} назад</td>
+      <td class="muted" title="${ago(r.gone_at)} назад">${dateTime(r.gone_at)}</td>
     </tr>`;
   }).join("");
   $("goneEmpty").hidden = rows.length > 0;
