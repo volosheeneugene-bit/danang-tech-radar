@@ -962,6 +962,164 @@ def sold_stats(
     return out
 
 
+def sold_detail(
+    model_key: str,
+    days: int = 30,
+    storage: str | int | None = None,
+    seller: str = "all",
+    db_path: Path | str | None = None,
+) -> dict:
+    """Карточка модели в «Проданном»: выбранная память и тип продавца.
+
+    `storage`: None / "all" — все объёмы, "none" — объём не указан,
+    число — конкретный объём в ГБ. `seller`: all | private | shop.
+    Сводка считается по тем же правилам, что и `sold_stats`, плюс
+    фасеты (сколько лотов по каждому объёму и типу продавца) и список
+    самих проданных лотов с ценами.
+    """
+    model_key = (model_key or "").strip().lower()
+    if seller not in ("all", "private", "shop"):
+        seller = "all"
+    raw_storage = "all" if storage is None else str(storage).strip().lower()
+    if raw_storage in ("", "all"):
+        storage_filter: str | int = "all"
+    elif raw_storage in ("none", "null", "unknown"):
+        storage_filter = "none"
+    else:
+        try:
+            storage_filter = int(raw_storage)
+        except ValueError:
+            storage_filter = "all"
+
+    since = now_ms() - days * 86_400_000
+    con = connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT * FROM listings WHERE status = 'gone'"
+            " AND price > 0 AND price_valid = 1 AND model_key = ?"
+            " AND COALESCE(gone_at, first_seen_at) >= ?"
+            " ORDER BY COALESCE(gone_at, first_seen_at) DESC",
+            (model_key, since),
+        ).fetchall()
+    finally:
+        con.close()
+
+    def seller_match(r: sqlite3.Row) -> bool:
+        if seller == "all":
+            return True
+        if seller == "shop":
+            return bool(r["is_shop"])
+        return not r["is_shop"]
+
+    def storage_match(r: sqlite3.Row) -> bool:
+        if storage_filter == "all":
+            return True
+        if storage_filter == "none":
+            return r["storage_gb"] is None
+        return r["storage_gb"] == storage_filter
+
+    # Фасеты: объёмы считаем с учётом выбранного продавца, продавцов —
+    # с учётом выбранного объёма.
+    storage_counts: dict[int | None, int] = {}
+    for r in rows:
+        if seller_match(r):
+            storage_counts[r["storage_gb"]] = storage_counts.get(r["storage_gb"], 0) + 1
+    storages = [
+        {"storage_gb": gb, "n": n}
+        for gb, n in sorted(
+            storage_counts.items(),
+            key=lambda kv: (kv[0] is None, kv[0] or 0),
+        )
+    ]
+    sellers = {"all": 0, "private": 0, "shop": 0}
+    for r in rows:
+        if storage_match(r):
+            sellers["all"] += 1
+            sellers["shop" if r["is_shop"] else "private"] += 1
+
+    selected = [r for r in rows if seller_match(r) and storage_match(r)]
+
+    summary_storage = (
+        storage_filter if isinstance(storage_filter, int) else None
+    )
+    summary = _aggregate(
+        [dict(r) for r in selected], model_key, summary_storage, 1
+    )
+    if summary:
+        active = {
+            (s["model_key"], s["storage_gb"]): s["median"]
+            for s in model_stats(days=days, min_samples=1, db_path=db_path)
+        }
+        active_by_model: dict[str, int] = {}
+        for (key, _storage), median in active.items():
+            active_by_model.setdefault(key, median)
+        active_median = (
+            active.get((model_key, summary_storage))
+            if isinstance(summary_storage, int)
+            else None
+        ) or active_by_model.get(model_key)
+        summary["active_median"] = active_median
+        summary["discount_percent"] = (
+            round(100 * (summary["median"] - active_median) / active_median, 1)
+            if active_median
+            else None
+        )
+        summary["fast_share"] = (
+            round(100 * summary["n_fast_24h"] / summary["n_gone"])
+            if summary["n_gone"]
+            else None
+        )
+
+    listings: list[dict] = []
+    for r in selected:
+        d = dict(r)
+        try:
+            d["flags"] = json.loads(d.get("flags") or "[]")
+        except json.JSONDecodeError:
+            d["flags"] = []
+        try:
+            d["images"] = json.loads(d.get("images") or "[]")
+        except json.JSONDecodeError:
+            d["images"] = []
+        if not d.get("image") and d["images"]:
+            d["image"] = d["images"][0]
+        hours = None
+        if d.get("gone_at") and d.get("posted_at") and d["gone_at"] > d["posted_at"]:
+            hours = round((d["gone_at"] - d["posted_at"]) / 3_600_000, 1)
+        d["hours_on_market"] = hours
+        listings.append(
+            {
+                "id": d["id"],
+                "external_id": d["external_id"],
+                "title": d["title"],
+                "url": d["url"],
+                "price": d["price"],
+                "location": d["location"],
+                "seller": d["seller"],
+                "is_shop": d["is_shop"],
+                "condition": d["condition"],
+                "flags": d["flags"],
+                "image": d.get("image") or "",
+                "model_key": d["model_key"],
+                "storage_gb": d["storage_gb"],
+                "posted_at": d["posted_at"],
+                "first_seen_at": d["first_seen_at"],
+                "gone_at": d["gone_at"],
+                "hours_on_market": d["hours_on_market"],
+            }
+        )
+
+    return {
+        "model_key": model_key,
+        "days": days,
+        "storage": storage_filter,
+        "seller": seller,
+        "summary": summary,
+        "facets": {"storages": storages, "sellers": sellers},
+        "listings": listings,
+    }
+
+
 def model_medians(
     days: int = 30,
     min_samples: int = 3,

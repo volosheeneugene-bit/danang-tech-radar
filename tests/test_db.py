@@ -666,5 +666,188 @@ class DealTests(unittest.TestCase):
         self.assertTrue(db.has_notification(self.con, "cheap", "deal"))
 
 
+class SoldDetailTests(unittest.TestCase):
+    """Карточка модели в «Проданном»: выбор памяти и продавца."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "sold.db"
+        db.init_db(self.path)
+        self.con = db.connect(self.path)
+        self.now = db.now_ms()
+
+    def tearDown(self) -> None:
+        self.con.close()
+        self.tmp.cleanup()
+
+    def add_sold(
+        self,
+        ext: str,
+        price: int,
+        *,
+        model: str = "iphone 14 pro",
+        storage: int | None = 128,
+        is_shop: bool = False,
+        condition: int | None = 2,
+        flags: list[str] | None = None,
+        gone_hours_ago: float = 10,
+        lifetime_hours: float = 30,
+    ) -> None:
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id=ext,
+                title=f"Apple iPhone 14 Pro {ext}",
+                price=price,
+                model_key=model,
+                storage_gb=storage,
+                is_shop=is_shop,
+                condition=condition,
+                posted_at=self.now - int((gone_hours_ago + lifetime_hours) * 3_600_000),
+            ),
+            flags=flags,
+        )
+        lid = self.con.execute(
+            "SELECT id FROM listings WHERE external_id = ?", (ext,)
+        ).fetchone()["id"]
+        self.con.execute(
+            "UPDATE listings SET status = 'gone', gone_at = ? WHERE id = ?",
+            (self.now - int(gone_hours_ago * 3_600_000), lid),
+        )
+        self.con.commit()
+
+    def add_active(
+        self, ext: str, price: int, *, storage: int = 128, model: str = "iphone 14 pro"
+    ) -> None:
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id=ext,
+                price=price,
+                model_key=model,
+                storage_gb=storage,
+                condition=2,
+            ),
+        )
+        self.con.commit()
+
+    def seed(self) -> None:
+        self.add_active("a1", 20_000_000, storage=128)
+        self.add_active("a2", 21_000_000, storage=128)
+        # Проданные 128 ГБ: частник и магазин.
+        self.add_sold("s1", 16_000_000, storage=128, is_shop=False,
+                      gone_hours_ago=10, lifetime_hours=30)
+        self.add_sold("s2", 18_000_000, storage=128, is_shop=True,
+                      gone_hours_ago=20, lifetime_hours=60)
+        # Битый лот: в списке есть, в медиану не попадает.
+        self.add_sold("s3", 5_000_000, storage=128, is_shop=True, condition=3,
+                      flags=[filters.FLAG_LABELS["parts"]], gone_hours_ago=8,
+                      lifetime_hours=5)
+        # Другой объём памяти.
+        self.add_sold("s4", 25_000_000, storage=256, is_shop=True,
+                      gone_hours_ago=5, lifetime_hours=10)
+        # Объём не указан.
+        self.add_sold("s5", 14_000_000, storage=None, is_shop=True,
+                      gone_hours_ago=15, lifetime_hours=20)
+        # Снят 40 дней назад — вне 30-дневного окна.
+        self.add_sold("s6", 9_000_000, storage=128, gone_hours_ago=40 * 24,
+                      lifetime_hours=10)
+
+    def detail(self, **kw) -> dict:
+        return db.sold_detail(days=30, db_path=self.path, **kw)
+
+    def test_all_storages_summary_facets_and_listing_order(self):
+        self.seed()
+        d = self.detail(model_key="iphone 14 pro")
+        self.assertEqual(
+            d["facets"]["storages"],
+            [
+                {"storage_gb": 128, "n": 3},
+                {"storage_gb": 256, "n": 1},
+                {"storage_gb": None, "n": 1},
+            ],
+        )
+        self.assertEqual(d["facets"]["sellers"], {"all": 5, "private": 1, "shop": 4})
+        self.assertEqual([x["external_id"] for x in d["listings"]],
+                         ["s4", "s3", "s1", "s5", "s2"])
+
+        s = d["summary"]
+        self.assertEqual(s["n"], 4)  # битый s3 исключён из медианы
+        self.assertEqual(s["median"], 17_000_000)
+        self.assertEqual(s["active_median"], 20_500_000)
+        self.assertEqual(s["discount_percent"], -17.1)
+        self.assertEqual(s["fast_share"], 50)  # сроки 10, 20 ≤ 24 из 4
+        self.assertEqual(s["storage_gb"], None)
+
+    def test_storage_filter_uses_own_active_median(self):
+        self.seed()
+        d = self.detail(model_key="iphone 14 pro", storage="128")
+        self.assertEqual(d["storage"], 128)
+        self.assertEqual(d["facets"]["sellers"], {"all": 3, "private": 1, "shop": 2})
+        self.assertEqual([x["external_id"] for x in d["listings"]], ["s3", "s1", "s2"])
+        s = d["summary"]
+        self.assertEqual(s["n"], 2)
+        self.assertEqual(s["median"], 17_000_000)
+        self.assertEqual(s["active_median"], 20_500_000)
+        self.assertEqual(s["discount_percent"], -17.1)
+        self.assertEqual(len(d["listings"]), 3)  # битый виден в списке
+
+    def test_storage_256_falls_back_to_model_active_median(self):
+        self.seed()
+        d = self.detail(model_key="iphone 14 pro", storage="256")
+        self.assertEqual(d["facets"]["sellers"], {"all": 1, "private": 0, "shop": 1})
+        s = d["summary"]
+        self.assertEqual(s["n"], 1)
+        self.assertEqual(s["median"], 25_000_000)
+        self.assertEqual(s["active_median"], 20_500_000)
+        self.assertEqual(s["discount_percent"], 22.0)
+        self.assertEqual([x["external_id"] for x in d["listings"]], ["s4"])
+
+    def test_unknown_storage_and_seller_filters(self):
+        self.seed()
+        d = self.detail(model_key="iphone 14 pro", storage="none")
+        self.assertEqual(d["storage"], "none")
+        self.assertEqual([x["external_id"] for x in d["listings"]], ["s5"])
+        self.assertEqual(d["summary"]["median"], 14_000_000)
+        self.assertEqual(d["summary"]["discount_percent"], -31.7)
+
+        d = self.detail(model_key="iphone 14 pro", storage="128", seller="private")
+        self.assertEqual(
+            d["facets"]["storages"], [{"storage_gb": 128, "n": 1}]
+        )
+        self.assertEqual(
+            d["facets"]["sellers"], {"all": 3, "private": 1, "shop": 2}
+        )
+        self.assertEqual([x["external_id"] for x in d["listings"]], ["s1"])
+        self.assertEqual(d["summary"]["median"], 16_000_000)
+        self.assertEqual(d["summary"]["discount_percent"], -22.0)
+
+        d = self.detail(model_key="iphone 14 pro", storage="128", seller="shop")
+        self.assertEqual(d["summary"]["n"], 1)  # битый s3 не в счёте
+        self.assertEqual(d["summary"]["median"], 18_000_000)
+        self.assertEqual(len(d["listings"]), 2)
+
+    def test_unknown_model_and_bad_filters_are_safe(self):
+        self.seed()
+        d = self.detail(model_key="nothing here")
+        self.assertIsNone(d["summary"])
+        self.assertEqual(d["listings"], [])
+        self.assertEqual(d["facets"]["storages"], [])
+        self.assertEqual(d["facets"]["sellers"], {"all": 0, "private": 0, "shop": 0})
+
+        d = self.detail(model_key="iphone 14 pro", storage="oops", seller="weird")
+        self.assertEqual(d["storage"], "all")
+        self.assertEqual(d["seller"], "all")
+        self.assertEqual(len(d["listings"]), 5)
+
+    def test_flags_and_hours_in_listing(self):
+        self.seed()
+        d = self.detail(model_key="iphone 14 pro", storage="128")
+        parts = next(x for x in d["listings"] if x["external_id"] == "s3")
+        self.assertIn(filters.FLAG_LABELS["parts"], parts["flags"])
+        self.assertEqual(parts["hours_on_market"], 5.0)
+        self.assertTrue(parts["url"].startswith("https://www.chotot.com/"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -92,6 +92,18 @@ def sold_overview(days: int = Query(30, ge=1, le=365)) -> dict:
     return db.sold_overview(days=days)
 
 
+@app.get("/api/sold/detail")
+def sold_detail(
+    model: str = Query(..., min_length=1, max_length=120),
+    days: int = Query(30, ge=1, le=365),
+    storage: str = "all",
+    seller: str = "all",
+) -> dict:
+    return db.sold_detail(
+        model_key=model, days=days, storage=storage, seller=seller
+    )
+
+
 def _csv_response(rows: list[dict], filename: str) -> Response:
     buffer = io.StringIO()
     if rows:

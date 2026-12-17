@@ -50,17 +50,12 @@
   }
   .card .label { color: var(--muted); font-size: 12px; }
   .card .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .value.mid { font-size: 15px; }
   .card .hint { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .card .value.down { color: var(--accent); }
+  .card .value.up { color: var(--danger); }
 
   .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
-  input[type="search"] {
-    flex: 1 1 220px; min-width: 180px;
-    background: var(--panel); border: 1px solid var(--border);
-    color: var(--text); border-radius: 10px;
-    padding: 9px 13px; font-size: 14px; outline: none;
-  }
-  input[type="search"]:focus { border-color: #3a4a5f; }
-  input::placeholder { color: #5f6b7a; }
   select {
     background: var(--panel); border: 1px solid var(--border);
     color: var(--text); border-radius: 9px; padding: 9px 11px; font-size: 13px;
@@ -72,61 +67,145 @@
     font-size: 13px; cursor: pointer; transition: all .15s;
   }
   .btn:hover { border-color: #3a4a5f; background: var(--panel-2); }
+  .btn.small { padding: 6px 10px; font-size: 12px; }
   .btn.accent { color: var(--accent); border-color: rgba(76,195,138,.35); }
+  .btn.danger:hover { border-color: rgba(248,81,73,.5); color: #ff8a84; }
 
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 18px; }
   .panel h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 13px 15px; border-bottom: 1px solid var(--border); font-weight: 600; }
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; white-space: nowrap; }
-  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--panel); }
-  th:first-child, td:first-child { text-align: left; }
-  tbody tr:hover { background: var(--panel-2); }
-  tbody tr:last-child td { border-bottom: none; }
-  td.model a { color: var(--text); text-decoration: none; }
-  td.model a:hover { color: var(--accent); }
-  .med { color: var(--price); font-weight: 600; }
-  .muted { color: var(--muted); }
-  tbody tr.group-start td { border-top: 2px solid #33455c; }
-  tbody tr.group-alt td { background: rgba(255,255,255,.025); }
-  td.model .storage { color: var(--accent); font-weight: 600; }
-  .badge {
-    display: inline-block; margin-left: 6px; padding: 1px 6px;
-    border-radius: 999px; font-size: 10.5px; font-weight: 600;
-    vertical-align: 1px;
-  }
-  .badge.low { color: #e3b341; background: rgba(227,179,65,.12); border: 1px solid rgba(227,179,65,.3); }
-  .delta.up { color: var(--danger); }
-  .delta.down { color: var(--accent); }
-  .model-toggle { display: inline-block; width: 34px; margin-right: 8px; vertical-align: middle; }
-  .switch { position: relative; display: inline-block; width: 34px; height: 20px; vertical-align: middle; cursor: pointer; }
-  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-  .switch .slider {
-    position: absolute; inset: 0; background: #334155;
-    border-radius: 999px; transition: background .15s;
-  }
-  .switch .slider::before {
-    content: ""; position: absolute; width: 14px; height: 14px;
-    left: 3px; top: 3px; background: #fff; border-radius: 50%;
-    transition: transform .15s;
-  }
-  .switch input:checked + .slider { background: var(--accent); }
-  .switch input:checked + .slider::before { transform: translateX(14px); }
-  .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px; }
   .chip {
     border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
     border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px;
-    cursor: pointer;
+    cursor: pointer; transition: border-color .15s, color .15s, background .15s;
+    display: inline-flex; align-items: center; gap: 6px;
   }
-  .chip:hover { border-color: var(--accent); color: var(--accent); }
-  .chip .chip-eye { opacity: .7; margin-right: 4px; }
-  .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; }
+  .chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .chip.active {
+    background: rgba(76,195,138,.14); border-color: var(--accent); color: var(--accent);
+    font-weight: 600;
+  }
+  .chip:disabled { opacity: .35; cursor: default; }
+  .chip .chip-n { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+  .chip.active .chip-n { color: var(--accent); opacity: .85; }
+  .chip .chip-eye { opacity: .7; margin-right: 2px; }
+  .empty { text-align: center; color: var(--muted); padding: 34px 20px; font-size: 14px; }
   .note { color: var(--muted); font-size: 12.5px; max-width: 900px; margin: -6px 0 18px; }
   .note b { color: var(--text); }
+  .muted { color: var(--muted); }
+
+  /* Выбор модели: большие иконки, слева; проданные цены — справа */
+  .sold-layout {
+    display: grid; grid-template-columns: 336px minmax(0, 1fr);
+    gap: 16px; align-items: start;
+  }
+  .sold-layout.single { grid-template-columns: 1fr; }
+  .picker {
+    position: sticky; top: 74px;
+    max-height: calc(100vh - 92px); overflow-y: auto;
+    padding: 2px 4px 6px 2px;
+    scrollbar-width: thin; scrollbar-color: #33445a transparent;
+  }
+  .sold-layout.single .picker { position: static; max-height: none; }
+  .section-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 9px 2px; }
+  .section-head h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; font-weight: 600; }
+  .section-head .muted { font-size: 12px; }
+  .model-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .model-tile {
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px;
+    padding: 12px 8px 11px; background: var(--panel);
+    border: 1.5px solid var(--border); border-radius: 14px;
+    color: var(--text); font: inherit; cursor: pointer; position: relative;
+    transition: transform .12s, border-color .15s, background .15s, box-shadow .15s;
+  }
+  .model-tile:hover { transform: translateY(-2px); border-color: #3a4a5f; background: var(--panel-2); }
+  .model-tile.selected {
+    border-color: var(--accent);
+    background: linear-gradient(180deg, rgba(76,195,138,.1), var(--panel));
+    box-shadow: 0 0 0 1px rgba(76,195,138,.35), 0 8px 22px rgba(0,0,0,.25);
+  }
+  .m-icon, .detail-icon {
+    display: grid; place-items: center; color: var(--muted);
+    background: rgba(139,152,169,.12);
+  }
+  .m-icon { width: 56px; height: 56px; border-radius: 16px; margin-bottom: 2px; flex: 0 0 auto; }
+  .m-icon svg { width: 39px; height: 39px; }
+  .m-icon.fam-iphone, .detail-icon.fam-iphone { color: #79c0ff; background: rgba(88,166,255,.14); }
+  .m-icon.fam-ipad, .detail-icon.fam-ipad { color: #d2a8ff; background: rgba(188,140,255,.15); }
+  .m-icon.fam-macbook, .detail-icon.fam-macbook { color: #56d4c8; background: rgba(57,211,199,.13); }
+  .m-icon.fam-mac, .detail-icon.fam-mac,
+  .m-icon.fam-imac, .detail-icon.fam-imac { color: #8cc8ff; background: rgba(121,192,255,.13); }
+  .m-icon.fam-watch, .detail-icon.fam-watch { color: #ff9b7a; background: rgba(255,123,88,.15); }
+  .m-icon.fam-airpods, .detail-icon.fam-airpods { color: #ff9ecb; background: rgba(255,133,192,.15); }
+  .m-icon.fam-other, .detail-icon.fam-other { color: var(--price); background: rgba(255,180,84,.14); }
+  .m-name { font-size: 13.5px; font-weight: 650; line-height: 1.22; }
+  .m-count { color: var(--muted); font-size: 11.5px; }
+  .m-med { color: var(--price); font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 1px; }
+
+  /* Карточка выбранной модели */
+  .detail { overflow: visible; min-width: 0; margin-bottom: 0; }
+  .detail-head {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 16px 16px 14px; border-bottom: 1px solid var(--border);
+  }
+  .detail-icon { width: 58px; height: 58px; border-radius: 17px; flex: 0 0 auto; }
+  .detail-icon svg { width: 42px; height: 42px; }
+  .detail-title { flex: 1 1 220px; min-width: 0; }
+  .detail-title h2 {
+    padding: 0; border: none; margin: 0; text-transform: none;
+    letter-spacing: -.01em; font-size: 21px; font-weight: 700; color: var(--text);
+  }
+  .detail-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .facets { padding: 12px 16px 2px; display: flex; flex-direction: column; gap: 8px; }
+  .facet-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .facet-label { color: var(--muted); font-size: 12px; font-weight: 600; min-width: 66px; text-transform: uppercase; letter-spacing: .03em; }
+  .facet-row .chips { padding: 0; }
+  .detail-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 10px; padding: 14px 16px 4px; }
+  .detail-cards .card { background: var(--panel-2); }
+
+  .sold-wrap { padding: 14px 16px 16px; }
+  .sold-wrap h3 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .sold-list { display: flex; flex-direction: column; gap: 8px; }
+  .sold-item {
+    display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px;
+    padding: 9px 12px 9px 9px; transition: border-color .15s, background .15s;
+  }
+  .sold-item:hover { border-color: #40536b; background: #202939; }
+  .si-img {
+    width: 58px; height: 58px; border-radius: 9px; object-fit: cover; flex: 0 0 auto;
+    background: rgba(255,255,255,.04); border: 1px solid var(--border);
+  }
+  .si-img-empty { display: grid; place-items: center; color: var(--muted); }
+  .si-img-empty svg { width: 26px; height: 26px; }
+  .si-body { flex: 1 1 auto; min-width: 0; }
+  .si-title { font-size: 14px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .si-meta { color: var(--muted); font-size: 12px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .si-price { color: var(--price); font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .flag {
+    display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(248,81,73,.12); color: #ff9b95; border: 1px solid rgba(248,81,73,.3);
+  }
+  @media (max-width: 860px) {
+    .sold-layout { grid-template-columns: 1fr; gap: 12px; }
+    .picker { position: static; max-height: none; overflow: visible; padding-right: 0; }
+    .model-grid {
+      display: flex; overflow-x: auto; gap: 9px;
+      padding: 2px 2px 8px; scroll-snap-type: x proximity;
+      scrollbar-width: thin; scrollbar-color: #33445a transparent;
+    }
+    .model-tile { flex: 0 0 132px; scroll-snap-align: start; }
+    .m-icon { width: 52px; height: 52px; }
+    .m-icon svg { width: 36px; height: 36px; }
+  }
   @media (max-width: 620px) {
     .stats { gap: 12px; }
-    th, td { padding: 8px 10px; }
+    .si-price { font-size: 14px; }
+    .si-img { width: 48px; height: 48px; }
+    .facet-label { min-width: 100%; }
   }
 </style>
 </head>
@@ -146,18 +225,11 @@
   <div class="cards" id="cards"></div>
 
   <div class="toolbar">
-    <input id="q" type="search" placeholder="Фильтр: iphone 14, macbook air…" autocomplete="off">
     <select id="days">
       <option value="7">7 дней</option>
       <option value="30" selected>30 дней</option>
       <option value="90">90 дней</option>
       <option value="365">365 дней</option>
-    </select>
-    <select id="min">
-      <option value="1" selected>мин. 1 лот</option>
-      <option value="2">мин. 2 лота</option>
-      <option value="3">мин. 3 лота</option>
-      <option value="5">мин. 5 лотов</option>
     </select>
     <a class="btn" id="csvSold" href="/api/export/sold.csv?days=30">CSV: проданное</a>
     <a class="btn" id="csvModels" href="/api/export/sold_models.csv?days=30">CSV: медианы</a>
@@ -169,57 +241,65 @@
     Точную дату продажи Chợ Tốt не сообщает: время снятия — это момент,
     когда проверка (раз в 6 часов) обнаружила пропажу. Цена — последняя
     запрошенная, а не обязательно финальная сделка. «Срок» — от публикации
-    до обнаружения снятия. «Разница» — насколько проданная цена отличается
-    от текущей медианы активных лотов: минус значит, что ушло дешевле рынка.
+    до обнаружения снятия. «Против активных» — насколько проданная цена
+    отличается от текущей медианы активных лотов: минус значит, что ушло
+    дешевле рынка.
   </p>
 
   <div class="panel" id="hiddenPanel" hidden>
     <h2>Скрытые модели <span class="muted" id="hiddenCount"></span>
-      <button class="btn" id="showAll" style="float:right; margin-top:-4px">Показать все</button>
+      <button class="btn small" id="showAll" style="float:right; margin-top:-5px">Показать все</button>
     </h2>
-    <div class="chips" id="hiddenChips"></div>
-    <p class="note" style="margin:6px 0 0">
+    <div class="chips" id="hiddenChips" style="padding:10px 15px 12px"></div>
+    <p class="note" style="margin:0; padding:0 15px 12px">
       Эти модели скрыты и здесь, и в аналитике. Нажми на название, чтобы вернуть.
     </p>
   </div>
 
-  <div class="panel">
-    <h2>Проданное по моделям</h2>
-    <div class="scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Модель</th><th>Продано</th><th>Медиана</th><th>P25–P75</th>
-            <th title="Медиана срока: от публикации до снятия">Срок</th>
-            <th title="Доля лотов, снятых в первые сутки">Быстро</th>
-            <th title="Медиана цен активных лотов той же модели и памяти">Активные</th>
-            <th title="Проданная цена относительно активных">Разница</th>
-          </tr>
-        </thead>
-        <tbody id="models"></tbody>
-      </table>
-    </div>
-    <div class="empty" id="modelsEmpty" hidden>Проданных пока нет — проверка наличия только начала работать.</div>
-  </div>
+  <div class="sold-layout" id="soldLayout">
+    <aside class="picker" id="picker">
+      <div class="section-head">
+        <h2>Выбери модель</h2>
+        <span class="muted" id="pickerHint"></span>
+      </div>
+      <div class="model-grid" id="modelGrid"></div>
+      <div class="empty" id="gridEmpty" hidden></div>
+    </aside>
 
-  <div class="panel">
-    <h2>Все проданные</h2>
-    <div class="scroll">
-      <table>
-        <thead>
-          <tr><th>Объявление</th><th>Модель</th><th>Цена</th><th>Висело</th>
-            <th title="Время, когда проверка обнаружила снятие (проверка раз в 6 ч)">Снято</th></tr>
-        </thead>
-        <tbody id="listings"></tbody>
-      </table>
+    <section class="panel detail" id="detailPanel" hidden>
+    <div class="detail-head">
+      <div class="detail-icon" id="detailIcon"></div>
+      <div class="detail-title">
+        <h2 id="detailName"></h2>
+        <div class="detail-sub" id="detailSub"></div>
+      </div>
+      <button class="btn small danger" id="hideBtn" title="Скрыть модель здесь и в аналитике">Скрыть модель</button>
     </div>
-    <div class="empty" id="listingsEmpty" hidden>Пока пусто.</div>
+
+    <div class="facets">
+      <div class="facet-row" id="storageRow">
+        <span class="facet-label">Память</span>
+        <div class="chips" id="storageChips"></div>
+      </div>
+      <div class="facet-row" id="sellerRow">
+        <span class="facet-label">Продавец</span>
+        <div class="chips" id="sellerChips"></div>
+      </div>
+    </div>
+
+    <div class="detail-cards" id="detailCards"></div>
+
+    <div class="sold-wrap">
+      <h3>Проданные цены <span class="muted" id="soldCount"></span></h3>
+      <div class="sold-list" id="soldList"></div>
+      <div class="empty" id="soldEmpty" hidden></div>
+    </div>
+    </section>
   </div>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let soldRows = [];
 let listingRows = [];
 const HIDDEN_KEY = "danang.hiddenModels.v1";
 let hiddenModels = new Set();
@@ -232,14 +312,84 @@ try {
   hiddenModels = new Set();
 }
 
+const state = { model: null, storage: "all", seller: "all", detail: null, seq: 0 };
+
+const ICONS = {
+  iphone: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="15" y="4.5" width="18" height="39" rx="4.5" fill="currentColor" fill-opacity=".14"/><rect x="15" y="4.5" width="18" height="39" rx="4.5"/><path d="M21 9.5h6"/><circle cx="24" cy="38.5" r="1.4" fill="currentColor" stroke="none"/></svg>`,
+  ipad: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="5.5" width="31" height="37" rx="4" fill="currentColor" fill-opacity=".14"/><rect x="8.5" y="5.5" width="31" height="37" rx="4"/><circle cx="24" cy="38" r="1.4" fill="currentColor" stroke="none"/></svg>`,
+  macbook: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="11" y="8" width="26" height="19" rx="2.2" fill="currentColor" fill-opacity=".14"/><rect x="11" y="8" width="26" height="19" rx="2.2"/><path d="M5.5 35h37l-3.2-4H8.7z" fill="currentColor" fill-opacity=".25"/><path d="M19.5 31h9"/></svg>`,
+  imac: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="34" height="23" rx="3" fill="currentColor" fill-opacity=".14"/><rect x="7" y="8" width="34" height="23" rx="3"/><path d="M24 31v7"/><path d="M15 39.5h18"/></svg>`,
+  mac: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="13" width="32" height="22" rx="5" fill="currentColor" fill-opacity=".14"/><rect x="8" y="13" width="32" height="22" rx="5"/><circle cx="16" cy="24" r="1.6" fill="currentColor" stroke="none"/><path d="M24 24h9"/></svg>`,
+  watch: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="15" y="14" width="18" height="20" rx="5.5" fill="currentColor" fill-opacity=".14"/><rect x="15" y="14" width="18" height="20" rx="5.5"/><path d="M19.5 14l1.3-7.5h6.4L28.5 14"/><path d="M19.5 34l1.3 7.5h6.4L28.5 34"/><path d="M33 24h2.5"/></svg>`,
+  airpods: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="15" r="5.5" fill="currentColor" fill-opacity=".14"/><circle cx="16" cy="15" r="5.5"/><path d="M16 20.5v21"/><circle cx="32" cy="15" r="5.5" fill="currentColor" fill-opacity=".14"/><circle cx="32" cy="15" r="5.5"/><path d="M32 20.5v21"/></svg>`,
+  other: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="30" height="30" rx="7" fill="currentColor" fill-opacity=".14"/><rect x="9" y="9" width="30" height="30" rx="7"/><circle cx="24" cy="24" r="5"/></svg>`,
+};
+
+function familyOf(key) {
+  const k = key || "";
+  if (k.startsWith("iphone")) return "iphone";
+  if (k.startsWith("ipad")) return "ipad";
+  if (k.startsWith("macbook")) return "macbook";
+  if (k.startsWith("imac")) return "imac";
+  if (k.startsWith("mac")) return "mac";
+  if (k.startsWith("apple watch")) return "watch";
+  if (k.startsWith("airpods")) return "airpods";
+  return "other";
+}
+function iconHtml(key) {
+  const fam = familyOf(key);
+  return `<span class="m-icon fam-${fam}">${ICONS[fam]}</span>`;
+}
+function pickIcon(key) {
+  const fam = familyOf(key);
+  return { fam, svg: ICONS[fam] };
+}
+
+const PRETTY_WORDS = {
+  iphone: "iPhone", ipad: "iPad", macbook: "MacBook", imac: "iMac", mac: "Mac",
+  airpods: "AirPods", airtag: "AirTag", watch: "Watch", pro: "Pro", max: "Max",
+  plus: "Plus", mini: "Mini", air: "Air", ultra: "Ultra", se: "SE",
+  xs: "XS", xr: "XR",
+};
+function prettyModel(key) {
+  return String(key || "").split(/\s+/).map(w => {
+    if (PRETTY_WORDS[w]) return PRETTY_WORDS[w];
+    if (/^m\d[a-z]*$/.test(w)) return w.toUpperCase();
+    return w;
+  }).join(" ");
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
 }
 function money(p) {
-  if (!p) return "—";
-  return p.toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
+  if (p == null) return "—";
+  return Math.round(p).toLocaleString("ru-RU").replace(/\u00a0/g, ".") + " ₫";
+}
+function moneyShort(p) {
+  if (p == null) return "—";
+  if (p >= 1000000) {
+    const v = Math.round(p / 100000) / 10;
+    return v.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " млн ₫";
+  }
+  if (p >= 1000) return Math.round(p / 1000).toLocaleString("ru-RU") + " тыс ₫";
+  return money(p);
+}
+function moneyRange(a, b) {
+  if (a == null || b == null) return "—";
+  if (a >= 1000000 && b >= 1000000) {
+    const f = (x) => (Math.round(x / 100000) / 10).toLocaleString("ru-RU", { maximumFractionDigits: 1 });
+    return `${f(a)}–${f(b)} млн ₫`;
+  }
+  return `${moneyShort(a)} – ${moneyShort(b)}`;
+}
+function median(arr) {
+  if (!arr.length) return null;
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 function ago(ms) {
   if (!ms) return "";
@@ -260,8 +410,21 @@ function dateTime(ms) {
 }
 function hours(h) {
   if (h == null) return "—";
-  if (h < 24) return h + " ч";
-  return (h / 24).toFixed(1).replace(".0", "") + " дн";
+  const v = Number(h);
+  if (v < 24) return Math.round(v) + " ч";
+  return (v / 24).toFixed(1).replace(".0", "") + " дн";
+}
+function storageLabel(gb) {
+  return gb == null ? "память не указана" : gb + " ГБ";
+}
+function naturalKey(key) {
+  return String(key || "").split(/\s+/).map(w => w.replace(/\d+/g, d => d.padStart(3, "0"))).join(" ");
+}
+function sellerLabel(isShop) {
+  return isShop ? "магазин" : "частник";
+}
+function conditionLabel(c) {
+  return c === 1 ? "новое" : c === 2 ? "б/у" : c === 3 ? "битое" : "";
 }
 
 function renderCards(o) {
@@ -288,140 +451,308 @@ function renderHidden() {
   $("hiddenCount").textContent = keys.length ? `· ${keys.length}` : "";
   $("hiddenChips").innerHTML = keys.map(k =>
     `<button class="chip" data-show="${esc(k)}" title="Показать модель снова">
-      <span class="chip-eye">↺</span>${esc(k)}
+      <span class="chip-eye">↺</span>${esc(prettyModel(k))}
     </button>`
   ).join("");
 }
 
-function renderModels() {
-  const q = $("q").value.trim().toLowerCase();
-  const available = soldRows.filter(r => !hiddenModels.has(r.model_key));
-  const rows = available.filter(r => !q || r.model_key.includes(q));
+function modelGroups() {
+  const map = new Map();
+  for (const r of listingRows) {
+    if (!r.model_key || hiddenModels.has(r.model_key)) continue;
+    let g = map.get(r.model_key);
+    if (!g) { g = { key: r.model_key, prices: [], items: [] }; map.set(r.model_key, g); }
+    g.items.push(r);
+    if (r.price) g.prices.push(r.price);
+  }
+  const groups = [...map.values()].map(g => ({
+    ...g,
+    n: g.prices.length,
+    median: median(g.prices),
+  }));
+  groups.sort((a, b) =>
+    b.n - a.n || naturalKey(a.key).localeCompare(naturalKey(b.key))
+  );
+  return groups;
+}
 
-  let prevModel = null;
-  let groupIndex = -1;
-  $("models").innerHTML = rows.map(r => {
-    const start = r.model_key !== prevModel;
-    if (start) { groupIndex += 1; prevModel = r.model_key; }
-    const cls = [
-      start && groupIndex > 0 ? "group-start" : "",
-      groupIndex % 2 ? "group-alt" : "",
-    ].filter(Boolean).join(" ");
-    const d = r.discount_percent;
-    const dcls = d == null ? "" : d > 0 ? "up" : d < 0 ? "down" : "";
-    const ds = d == null ? "—" : (d > 0 ? "+" : "") + d + "%";
-    return `
-    <tr class="${cls}">
-      <td class="model">
-        <span class="model-toggle">
-          ${start ? `<label class="switch" title="Показывать модель. Выключи, чтобы скрыть">
-            <input type="checkbox" checked data-hide="${esc(r.model_key)}"
-                   aria-label="Показывать ${esc(r.model_key)}">
-            <span class="slider"></span>
-          </label>` : ""}
-        </span>
-        ${esc(r.model_key)}
-        ${r.storage_gb ? `<span class="storage">${r.storage_gb} ГБ</span>` : `<span class="muted">память не указана</span>`}
-        ${r.confidence === "low" ? `<span class="badge low">мало данных</span>` : ""}</td>
-      <td>${r.n}</td>
-      <td class="med ${r.confidence === "low" ? "muted" : ""}">${money(r.median)}</td>
-      <td class="muted">${money(r.p25)} – ${money(r.p75)}</td>
-      <td title="P25–P75: ${hours(r.hours_p25)} – ${hours(r.hours_p75)}">${hours(r.hours_to_gone)}</td>
-      <td>${r.fast_share == null ? "—" : r.fast_share + "%"}</td>
-      <td class="muted">${money(r.active_median)}</td>
-      <td class="delta ${dcls}">${ds}</td>
-    </tr>`;
+function renderGrid() {
+  const groups = modelGroups();
+  const available = new Set(groups.map(g => g.key));
+  if (!state.model || !available.has(state.model)) {
+    state.model = groups.length ? groups[0].key : null;
+    state.storage = "all";
+    state.seller = "all";
+  }
+  $("modelGrid").innerHTML = groups.map(g => `
+    <button class="model-tile ${g.key === state.model ? "selected" : ""}" data-model="${esc(g.key)}">
+      ${iconHtml(g.key)}
+      <span class="m-name">${esc(prettyModel(g.key))}</span>
+      <span class="m-count">${g.n} продано</span>
+      <span class="m-med" title="Медиана проданных цен">${moneyShort(g.median)}</span>
+    </button>`).join("");
+
+  const empty = $("gridEmpty");
+  empty.hidden = groups.length > 0;
+  if (!groups.length) {
+    empty.textContent = listingRows.length === 0
+      ? "Проданных пока нет — проверка наличия только начала работать."
+      : "Все модели скрыты — верни их в блоке «Скрытые модели».";
+  }
+  $("soldLayout").classList.toggle("single", groups.length === 0);
+  $("pickerHint").textContent = groups.length
+    ? `нажми на модель · ${groups.length} ${pluralModels(groups.length)}`
+    : "";
+  return groups;
+}
+
+function pluralModels(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "модель";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "модели";
+  return "моделей";
+}
+
+function renderDetail() {
+  const d = state.detail;
+  const panel = $("detailPanel");
+  if (!state.model || !d) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const icon = pickIcon(d.model_key);
+  $("detailIcon").className = "detail-icon fam-" + icon.fam;
+  $("detailIcon").innerHTML = icon.svg;
+  $("detailName").textContent = prettyModel(d.model_key);
+  $("detailSub").textContent = `за ${d.days} дн · ${storageSummary(d.storage)} · ${sellerSummary(d.seller)}`;
+
+  const facets = d.facets || { storages: [], sellers: { all: 0, private: 0, shop: 0 } };
+  const storageTotal = facets.storages.reduce((s, x) => s + x.n, 0);
+  $("storageChips").innerHTML =
+    `<button class="chip ${d.storage === "all" ? "active" : ""}" data-storage="all">
+      Все объёмы <span class="chip-n">${storageTotal}</span>
+    </button>` +
+    facets.storages.map(x => {
+      const val = x.storage_gb == null ? "none" : String(x.storage_gb);
+      const label = x.storage_gb == null ? "Не указана" : x.storage_gb + " ГБ";
+      return `<button class="chip ${String(d.storage) === val ? "active" : ""}" data-storage="${val}">
+        ${label} <span class="chip-n">${x.n}</span>
+      </button>`;
+    }).join("");
+  $("storageRow").hidden = facets.storages.length === 0;
+
+  const s = facets.sellers || { all: 0, private: 0, shop: 0 };
+  const sellerBtn = (val, label, n) =>
+    `<button class="chip ${d.seller === val ? "active" : ""}" data-seller="${val}" ${n ? "" : "disabled"}>
+      ${label} <span class="chip-n">${n}</span>
+    </button>`;
+  $("sellerChips").innerHTML =
+    sellerBtn("all", "Все продавцы", s.all) +
+    sellerBtn("private", "Частники", s.private) +
+    sellerBtn("shop", "Магазины", s.shop);
+  $("sellerRow").hidden = facets.storages.length === 0;
+
+  const sum = d.summary;
+  if (!sum) {
+    $("detailCards").innerHTML =
+      `<div class="empty" style="grid-column:1/-1; padding:12px 0">Нет чистых проданных лотов для расчёта медианы по этому выбору.</div>`;
+  } else {
+    const disc = sum.discount_percent;
+    const dcls = disc == null ? "" : disc > 0 ? "up" : disc < 0 ? "down" : "";
+    const ds = disc == null ? "—" : (disc > 0 ? "+" : "") + String(disc).replace(".", ",") + "%";
+    $("detailCards").innerHTML = `
+      <div class="card"><div class="label">Продано</div><div class="value">${sum.n}</div><div class="hint">в выборке</div></div>
+      <div class="card"><div class="label">Медиана</div><div class="value" style="font-size:18px">${money(sum.median)}</div><div class="hint">проданная цена</div></div>
+      <div class="card"><div class="label">Вилка P25–P75</div><div class="value mid">${moneyRange(sum.p25, sum.p75)}</div><div class="hint">мин ${moneyShort(sum.min)} · макс ${moneyShort(sum.max)}</div></div>
+      <div class="card"><div class="label">Срок продажи</div><div class="value">${hours(sum.hours_to_gone)}</div><div class="hint">от публикации до снятия</div></div>
+      <div class="card"><div class="label">Ушло за сутки</div><div class="value">${sum.fast_share == null ? "—" : sum.fast_share + "%"}</div><div class="hint">${sum.n_fast_24h} из ${sum.n_gone} за ≤ 24 ч</div></div>
+      <div class="card"><div class="label">Против активных</div><div class="value ${dcls}">${ds}</div><div class="hint">${sum.active_median ? "активные " + moneyShort(sum.active_median) : "активных нет"}</div></div>`;
+  }
+
+  const list = d.listings || [];
+  $("soldCount").textContent = list.length ? `· ${list.length}` : "";
+  $("soldEmpty").hidden = list.length > 0;
+  if (!list.length) {
+    $("soldList").innerHTML = "";
+    $("soldEmpty").textContent = "По этому выбору проданных нет — выбери другой объём или продавца.";
+    return;
+  }
+  $("soldList").innerHTML = list.map(l => {
+    const img = l.image
+      ? `<img class="si-img" src="${esc(l.image)}" alt="" loading="lazy">`
+      : `<div class="si-img si-img-empty">${pickIcon(l.model_key).svg}</div>`;
+    const flags = (l.flags || []).filter(f => f !== "🏪 магазин")
+      .map(f => `<span class="flag">${esc(f)}</span>`).join("");
+    const cond = conditionLabel(l.condition);
+    const meta = [
+      l.storage_gb == null ? "память ?" : l.storage_gb + " ГБ",
+      cond,
+      sellerLabel(l.is_shop),
+    ].filter(Boolean).join(" · ");
+    return `<a class="sold-item" href="${esc(l.url)}" target="_blank" rel="noopener">
+      ${img}
+      <div class="si-body">
+        <div class="si-title">${esc(l.title)}</div>
+        <div class="si-meta"><span>${esc(meta)}</span>${flags}</div>
+        <div class="si-meta">висело ${hours(l.hours_on_market)} · снято ${dateTime(l.gone_at)}${ago(l.gone_at) ? " · " + ago(l.gone_at) + " назад" : ""}</div>
+      </div>
+      <div class="si-price">${money(l.price)}</div>
+    </a>`;
   }).join("");
-
-  const empty = $("modelsEmpty");
-  empty.hidden = rows.length > 0;
-  if (!rows.length) {
-    empty.textContent =
-      soldRows.length === 0 ? "Проданных пока нет — проверка наличия только начала работать." :
-      available.length === 0 ? "Все модели скрыты — верни их в блоке «Скрытые модели»." :
-      "Ничего не найдено по фильтру.";
-  }
 }
 
-function renderListings() {
-  const q = $("q").value.trim().toLowerCase();
-  const rows = listingRows.filter(r => {
-    if (hiddenModels.has(r.model_key)) return false;
-    if (!q) return true;
-    return (r.model_key || "").includes(q) || (r.title || "").toLowerCase().includes(q);
+function storageSummary(val) {
+  return val === "all" ? "все объёмы" : val === "none" ? "память не указана" : val + " ГБ";
+}
+function sellerSummary(val) {
+  return val === "private" ? "частники" : val === "shop" ? "магазины" : "все продавцы";
+}
+
+async function loadDetail() {
+  if (!state.model) {
+    state.detail = null;
+    renderDetail();
+    return;
+  }
+  const seq = ++state.seq;
+  const days = $("days").value;
+  const params = new URLSearchParams({
+    model: state.model,
+    days,
+    storage: state.storage,
+    seller: state.seller,
   });
-  $("listings").innerHTML = rows.map(r => `
-    <tr>
-      <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></td>
-      <td class="muted">${esc(r.model_key || "—")}${r.storage_gb ? ` · ${r.storage_gb} ГБ` : ""}</td>
-      <td class="med">${money(r.price)}</td>
-      <td>${hours(r.hours_on_market == null ? null : Math.round(r.hours_on_market))}</td>
-      <td class="muted" title="${ago(r.gone_at)} назад">${dateTime(r.gone_at)}</td>
-    </tr>`).join("");
-  $("listingsEmpty").hidden = rows.length > 0;
-  if (!rows.length) {
-    $("listingsEmpty").textContent = listingRows.length
-      ? "Ничего не найдено по фильтру."
-      : "Пока пусто.";
+  try {
+    const d = await fetch(`/api/sold/detail?${params}`).then(r => r.json());
+    if (seq !== state.seq) return;
+    // Если выбранный объём/продавец исчез после смены периода — сбрасываем на «все».
+    const st = d.facets?.storages || [];
+    const hasStorage = d.storage === "all" || st.some(x =>
+      (x.storage_gb == null ? "none" : String(x.storage_gb)) === String(d.storage));
+    if (!hasStorage) {
+      state.storage = "all";
+      state.seller = "all";
+      loadDetail();
+      return;
+    }
+    const sc = d.facets?.sellers || {};
+    if (d.seller !== "all" && !sc[d.seller]) {
+      state.seller = "all";
+      loadDetail();
+      return;
+    }
+    state.detail = d;
+    state.storage = String(d.storage);
+    state.seller = d.seller;
+    renderDetail();
+  } catch (e) {
+    if (seq === state.seq) {
+      $("soldList").innerHTML = "";
+      $("soldEmpty").hidden = false;
+      $("soldEmpty").textContent = "Не удалось загрузить данные — попробуй обновить страницу.";
+    }
+    console.error(e);
   }
 }
 
-function refresh() {
-  renderModels();
-  renderHidden();
-  renderListings();
+function syncUrl() {
+  const url = state.model ? `?model=${encodeURIComponent(state.model)}` : location.pathname;
+  try { history.replaceState(null, "", url); } catch (e) {}
 }
 
-function hideModel(key) {
-  hiddenModels.add(key);
-  saveHidden();
-  refresh();
-}
-function showModel(key) {
-  hiddenModels.delete(key);
-  saveHidden();
-  refresh();
+function selectModel(key) {
+  if (key === state.model && state.detail) return;
+  state.model = key;
+  state.storage = "all";
+  state.seller = "all";
+  state.detail = null;
+  syncUrl();
+  renderGrid();
+  loadDetail();
 }
 
 async function load() {
   const days = $("days").value;
-  const min = $("min").value;
   $("csvSold").href = `/api/export/sold.csv?days=${days}`;
   $("csvModels").href = `/api/export/sold_models.csv?days=${days}`;
   $("jsonBtn").href = `/api/export/sold_summary.json?days=${days}`;
-
-  const [overview, models, listings] = await Promise.all([
-    fetch(`/api/sold/overview?days=${days}`).then(r => r.json()),
-    fetch(`/api/sold/models?days=${days}&min_samples=${min}`).then(r => r.json()),
-    fetch(`/api/sold/listings?days=${days}&limit=1000`).then(r => r.json()),
-  ]);
-  renderCards(overview);
-  soldRows = models;
-  listingRows = listings;
-  refresh();
+  try {
+    const [overview, listings] = await Promise.all([
+      fetch(`/api/sold/overview?days=${days}`).then(r => r.json()),
+      fetch(`/api/sold/listings?days=${days}&limit=1000`).then(r => r.json()),
+    ]);
+    renderCards(overview);
+    listingRows = Array.isArray(listings) ? listings : [];
+    const prevModel = state.model;
+    const groups = renderGrid();
+    renderHidden();
+    if (state.model !== prevModel || !state.detail) {
+      if (state.model) loadDetail(); else renderDetail();
+    }
+  } catch (e) {
+    console.error(e);
+  }
 }
 
-$("q").addEventListener("input", refresh);
-$("days").addEventListener("change", load);
-$("min").addEventListener("change", load);
-
-$("models").addEventListener("change", (e) => {
-  const input = e.target.closest("input[data-hide]");
-  if (!input || input.checked) return;
-  hideModel(input.dataset.hide);
+$("modelGrid").addEventListener("click", (e) => {
+  const tile = e.target.closest("[data-model]");
+  if (tile) selectModel(tile.dataset.model);
 });
-
+$("storageChips").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-storage]");
+  if (!chip || chip.classList.contains("active")) return;
+  state.storage = chip.dataset.storage;
+  loadDetail();
+});
+$("sellerChips").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-seller]");
+  if (!chip || chip.disabled || chip.classList.contains("active")) return;
+  state.seller = chip.dataset.seller;
+  loadDetail();
+});
+$("hideBtn").addEventListener("click", () => {
+  if (!state.model) return;
+  hideModel(state.model);
+});
 $("hiddenChips").addEventListener("click", (e) => {
   const chip = e.target.closest("[data-show]");
   if (chip) showModel(chip.dataset.show);
 });
-
 $("showAll").addEventListener("click", () => {
   hiddenModels.clear();
   saveHidden();
-  refresh();
+  state.model = null;
+  renderHidden();
+  renderGrid();
+  if (state.model) loadDetail(); else renderDetail();
+});
+$("days").addEventListener("change", () => {
+  state.detail = null;
+  renderDetail();
+  load();
 });
 
+function hideModel(key) {
+  hiddenModels.add(key);
+  saveHidden();
+  state.model = null;
+  state.detail = null;
+  renderHidden();
+  renderGrid();
+  syncUrl();
+  if (state.model) loadDetail(); else renderDetail();
+}
+function showModel(key) {
+  hiddenModels.delete(key);
+  saveHidden();
+  renderHidden();
+  renderGrid();
+  selectModel(key);
+}
+
+const urlModel = new URLSearchParams(location.search).get("model");
+if (urlModel) state.model = urlModel.trim().toLowerCase();
 renderHidden();
 load();
 </script>
