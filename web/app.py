@@ -59,6 +59,17 @@ def models(
     )
 
 
+@app.get("/api/deals")
+def deals(days: int = Query(30, ge=1, le=365)) -> list[dict]:
+    """Активные лоты, аномально дешёвые относительно рынка."""
+    return db.find_deals(
+        days=days,
+        min_samples=config.DEAL_MIN_SAMPLES,
+        deal_percent=config.DEAL_PERCENT,
+        min_discount=config.DEAL_MIN_DISCOUNT_VND,
+    )
+
+
 @app.get("/api/sold/models")
 def sold_models(
     days: int = Query(30, ge=1, le=365),
@@ -107,6 +118,22 @@ def export_listings(days: int = Query(90, ge=1, le=365)) -> Response:
 def export_prices(days: int = Query(90, ge=1, le=365)) -> Response:
     days = min(days, config.EXPORT_DAYS_MAX)
     return _csv_response(db.export_prices(days=days), "prices.csv")
+
+
+@app.get("/api/export/deals.csv")
+def export_deals(days: int = Query(30, ge=1, le=365)) -> Response:
+    rows = db.find_deals(
+        days=min(days, config.EXPORT_DAYS_MAX),
+        min_samples=config.DEAL_MIN_SAMPLES,
+        deal_percent=config.DEAL_PERCENT,
+        min_discount=config.DEAL_MIN_DISCOUNT_VND,
+    )
+    flat = []
+    for r in rows:
+        d = {k: v for k, v in r.items() if k not in {"flags", "images"}}
+        d["flags"] = ", ".join(r.get("flags") or [])
+        flat.append(d)
+    return _csv_response(flat, "deals.csv")
 
 
 @app.get("/api/export/sold.csv")
@@ -167,6 +194,12 @@ def export_summary(days: int = Query(90, ge=1, le=365)) -> dict:
         "deal_min_samples": config.MEDIAN_MIN_SAMPLES,
         "totals": db.stats(),
         "models": db.model_stats(days=days, min_samples=1),
+        "deals": db.find_deals(
+            days=min(days, config.EXPORT_DAYS_MAX),
+            min_samples=config.DEAL_MIN_SAMPLES,
+            deal_percent=config.DEAL_PERCENT,
+            min_discount=config.DEAL_MIN_DISCOUNT_VND,
+        ),
         "trends": db.model_trends(compare_days=7),
     }
 

@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import db  # noqa: E402
+import filters  # noqa: E402
 from sources.base import Listing  # noqa: E402
 
 
@@ -512,6 +513,157 @@ class DbTests(unittest.TestCase):
         self.con.commit()
         stats = db.model_stats(days=30, min_samples=1, db_path=self.path)
         self.assertEqual(stats[0]["confidence"], "low")
+
+
+class DealTests(unittest.TestCase):
+    """Алерты на аномально дешёвые лоты: правила отбора и защита от мусора."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "deals.db"
+        db.init_db(self.path)
+        self.con = db.connect(self.path)
+
+    def tearDown(self) -> None:
+        self.con.close()
+        self.tmp.cleanup()
+
+    def add(
+        self,
+        ext: str,
+        price: int,
+        *,
+        model: str = "iphone 12 pro max",
+        storage: int | None = 128,
+        title: str = "Apple iPhone 12 Pro Max 128GB",
+        body: str = "Máy đẹp, pin 90%, full chức năng",
+        flags: list[str] | None = None,
+        condition: int | None = 2,
+        lock_status: int | None = None,
+        is_shop: bool = False,
+    ) -> None:
+        db.save_listing(
+            self.con,
+            make_listing(
+                external_id=ext,
+                title=title,
+                price=price,
+                body=body,
+                model_key=model,
+                storage_gb=storage,
+                condition=condition,
+                lock_status=lock_status,
+                is_shop=is_shop,
+            ),
+            flags=flags,
+        )
+        self.con.commit()
+
+    def add_market(self) -> None:
+        for i, price in enumerate(
+            [8_000_000, 8_200_000, 8_500_000, 8_800_000, 9_000_000]
+        ):
+            self.add(f"n{i}", price)
+
+    def deals(self, **kw):
+        params = dict(
+            days=30,
+            min_samples=5,
+            deal_percent=20,
+            min_discount=500_000,
+        )
+        params.update(kw)
+        return db.find_deals(db_path=self.path, **params)
+
+    def test_clean_deal_found_and_self_excluded(self):
+        self.add_market()
+        self.add("cheap", 5_500_000)
+        found = self.deals()
+        self.assertEqual([d["external_id"] for d in found], ["cheap"])
+        d = found[0]
+        # Медиана считается без самого кандидата: 5 соседей → samples=5.
+        self.assertEqual(d["median_price"], 8_500_000)
+        self.assertEqual(d["samples"], 5)
+        self.assertEqual(d["discount_vnd"], 3_000_000)
+        self.assertLess(d["deal_percent"], -30)
+        self.assertEqual(d["p25"], 8_200_000)
+
+    def test_min_samples(self):
+        for i, price in enumerate([8_000_000, 8_500_000, 9_000_000, 8_200_000]):
+            self.add(f"n{i}", price)
+        self.add("cheap", 5_500_000)
+        self.assertEqual(self.deals(), [])
+
+    def test_percent_threshold(self):
+        self.add_market()
+        self.add("mild", 7_200_000)  # −15,3% к медиане 8,5 млн
+        self.assertEqual(self.deals(), [])
+
+    def test_min_discount_absolute(self):
+        for i, price in enumerate([1_000_000, 1_050_000, 1_100_000, 1_150_000, 1_200_000]):
+            self.add(f"n{i}", price)
+        self.add("cheap", 700_000)  # −36%, но экономия 400 тыс < 500 тыс
+        self.assertEqual(self.deals(), [])
+        self.assertEqual(len(self.deals(min_discount=300_000)), 1)
+
+    def test_defect_and_flags_excluded(self):
+        self.add_market()
+        self.add("face", 5_500_000, body="Mất Face ID, màn linh kiện")
+        self.add("locked", 5_500_000, flags=[filters.FLAG_LABELS["locked"]])
+        self.add("parts", 5_500_000, flags=[filters.FLAG_LABELS["parts"]])
+        self.add("instal", 5_500_000, body="Trả góp 0 đồng, thu cũ đổi mới")
+        self.add("good", 5_600_000)
+        self.assertEqual([d["external_id"] for d in self.deals()], ["good"])
+
+    def test_other_storage_not_used(self):
+        self.add_market()
+        self.add(
+            "cheap256",
+            5_500_000,
+            storage=256,
+            title="Apple iPhone 12 Pro Max 256GB",
+        )
+        self.assertEqual(self.deals(), [])
+
+    def test_generic_model_excluded(self):
+        for i in range(5):
+            self.add(
+                f"n{i}",
+                5_000_000 + i * 200_000,
+                model="iphone",
+                storage=None,
+                title="iPhone",
+            )
+        self.add("cheap", 2_000_000, model="iphone", storage=None, title="iPhone")
+        self.assertEqual(self.deals(), [])
+
+    def test_gone_and_external_ids_filter(self):
+        self.add_market()
+        self.add("cheap", 5_500_000)
+        self.add("cheap2", 5_400_000)
+        row = self.con.execute(
+            "SELECT id FROM listings WHERE external_id = 'cheap'"
+        ).fetchone()
+        db.mark_gone(self.con, row["id"])
+        self.con.commit()
+        self.assertEqual([d["external_id"] for d in self.deals()], ["cheap2"])
+        self.assertEqual(
+            [d["external_id"] for d in self.deals(external_ids={"cheap"})], []
+        )
+        self.assertEqual(
+            [d["external_id"] for d in self.deals(external_ids={"cheap2"})],
+            ["cheap2"],
+        )
+
+    def test_deal_notification_dedupe(self):
+        self.add_market()
+        self.add("cheap", 5_500_000)
+        self.assertFalse(
+            db.has_notification(self.con, "cheap", "deal")
+        )
+        db.add_notification("cheap", "deal", "текст", False, con=self.con)
+        self.con.commit()
+        self.assertTrue(db.has_notification(self.con, "cheap", "deal"))
 
 
 if __name__ == "__main__":

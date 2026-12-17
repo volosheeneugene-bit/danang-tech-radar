@@ -91,5 +91,65 @@ class MarketNoteTests(unittest.TestCase):
         self.assertNotIn("медиан", notifier.format_plain(listing))
 
 
+class DealAlertTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.deal = {
+            "external_id": "deals1",
+            "title": "Apple iPhone 12 Pro Max 128GB",
+            "price": 5_700_000,
+            "url": "https://www.chotot.com/1.htm",
+            "location": "Quận Hải Châu",
+            "posted_at": 1_700_000_000_000,
+            "category": "Điện thoại",
+            "model_key": "iphone 12 pro max",
+            "storage_gb": 128,
+            "body": "Máy đẹp, full chức năng",
+            "flags": [],
+            "seller": "Nguyen Van A",
+            "median_price": 8_150_000,
+            "p25": 6_675_000,
+            "p75": 9_000_000,
+            "samples": 12,
+            "discount_vnd": 2_450_000,
+            "deal_percent": -30.1,
+        }
+
+    def test_html_contains_market_numbers(self) -> None:
+        text = notifier.format_deal(self.deal)
+        self.assertIn("Аномально дешево", text)
+        self.assertIn("ниже медианы на 30%", text)
+        self.assertIn("12 лотов", text)
+        self.assertIn("Экономия", text)
+        self.assertIn("2.450.000", text)
+        self.assertIn("P25–P75", text)
+        self.assertIn("https://www.chotot.com/1.htm", text)
+
+    def test_old_price_shown(self) -> None:
+        text = notifier.format_deal_plain(self.deal, old_price=8_000_000)
+        self.assertIn("Цена упала", text)
+        self.assertIn("8.000.000", text)
+        self.assertIn("5.700.000", text)
+
+    def test_send_deal_logs_notification(self) -> None:
+        import tempfile
+        from pathlib import Path
+        import db
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "n.db"
+            db.init_db(path)
+            con = db.connect(path)
+            try:
+                notifier.send_deal(self.deal, con=con)
+                con.commit()
+                rows = db.recent_notifications(5, path)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["kind"], "deal")
+                self.assertEqual(rows[0]["external_id"], "deals1")
+                self.assertIn("ниже медианы на 30%", rows[0]["text"])
+            finally:
+                con.close()
+
+
 if __name__ == "__main__":
     unittest.main()

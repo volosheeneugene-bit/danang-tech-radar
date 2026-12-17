@@ -276,6 +276,133 @@ def send_listing(
     return delivered or local
 
 
+def format_deal(deal: dict, old_price: int | None = None) -> str:
+    """HTML-версия алерта об аномально дешёвом лоте."""
+    title = html.escape(_clean(deal.get("title", ""), 120), quote=False)
+    price = _fmt_price(deal.get("price"))
+    if old_price:
+        head = "🔥🔥 <b>Цена упала — аномально дешево</b>"
+        price_line = (
+            f"<s>{_fmt_price(old_price)}</s> → <b>{price}</b>"
+        )
+    else:
+        head = "🔥🔥 <b>Аномально дешево</b>"
+        price_line = f"<b>{price}</b>"
+    note = _market_note_from_deal(deal)
+
+    lines = [
+        head,
+        f"<b>{title}</b>",
+        "",
+        f"💰 {price_line}",
+        f"📉 {html.escape(note, quote=False)}",
+        f"💸 Экономия ~{_fmt_price(deal.get('discount_vnd'))} против медианы",
+        f"📊 Вилка рынка P25–P75: {_fmt_price(deal.get('p25'))} – {_fmt_price(deal.get('p75'))}",
+    ]
+    meta = " · ".join(
+        x
+        for x in (
+            deal.get("location"),
+            _ago(deal.get("posted_at")),
+            deal.get("category"),
+            f"{deal.get('model_key', '')} {deal.get('storage_gb') or ''}".strip(),
+        )
+        if x
+    )
+    if meta:
+        lines += ["", f"📍 {html.escape(meta, quote=False)}"]
+    if deal.get("body"):
+        lines += ["", html.escape(_clean(deal["body"]), quote=False)]
+    flags = deal.get("flags") or []
+    if flags:
+        lines += ["", " ".join(html.escape(f, quote=False) for f in flags)]
+    if deal.get("seller"):
+        lines.append(f"👤 {html.escape(deal['seller'], quote=False)}")
+    lines += ["", f'<a href="{deal.get("url", "")}">Открыть объявление</a>']
+    return "\n".join(lines)
+
+
+def format_deal_plain(deal: dict, old_price: int | None = None) -> str:
+    """Текст алерта для ленты и системных уведомлений."""
+    head = (
+        "🔥🔥 Цена упала — аномально дешево"
+        if old_price
+        else "🔥🔥 Аномально дешево"
+    )
+    price = _fmt_price(deal.get("price"))
+    if old_price:
+        price = f"{_fmt_price(old_price)} → {price}"
+    lines = [
+        head,
+        _clean(deal.get("title", ""), 120),
+        f"{price} · {_market_note_from_deal(deal)}",
+        f"Экономия ~{_fmt_price(deal.get('discount_vnd'))} против медианы",
+    ]
+    meta = " · ".join(
+        x for x in (deal.get("location"), _ago(deal.get("posted_at"))) if x
+    )
+    if meta:
+        lines.append(meta)
+    if deal.get("body"):
+        lines.append(_clean(deal["body"], 200))
+    flags = deal.get("flags") or []
+    if flags:
+        lines.append(" ".join(flags))
+    if deal.get("seller"):
+        lines.append(deal["seller"])
+    lines.append(deal.get("url", ""))
+    return "\n".join(lines)
+
+
+def _market_note_from_deal(deal: dict) -> str:
+    pct = abs(float(deal.get("deal_percent") or 0))
+    return (
+        f"ниже медианы на {pct:.0f}% "
+        f"({_fmt_price(deal.get('median_price'))}, {deal.get('samples', 0)} лотов)"
+    )
+
+
+def send_deal(
+    deal: dict,
+    old_price: int | None = None,
+    con=None,
+) -> bool:
+    """Алерт об аномально дешёвом лоте: Telegram, macOS, лента (kind=deal)."""
+    delivered = send_message(format_deal(deal, old_price))
+    local = False
+    if config.LOCAL_NOTIFY and sys.platform == "darwin":
+        pct = abs(float(deal.get("deal_percent") or 0))
+        subtitle = (
+            f"{_fmt_price(deal.get('price'))} · −{pct:.0f}% к медиане"
+            f" · {deal.get('samples', 0)} лотов"
+        )
+        body = " · ".join(
+            x
+            for x in (
+                deal.get("location"),
+                _ago(deal.get("posted_at")),
+                f"экономия ~{_fmt_price(deal.get('discount_vnd'))}",
+            )
+            if x
+        )
+        local = _display(
+            "🔥 Выгодно: " + _clean(deal.get("title", ""), 80),
+            subtitle,
+            body,
+        )
+    try:
+        db.add_notification(
+            external_id=deal.get("external_id"),
+            kind="deal",
+            text=format_deal_plain(deal, old_price),
+            delivered=delivered,
+            con=con,
+        )
+    except Exception:  # noqa: BLE001 — лента не должна ломать опрос
+        log.exception("не удалось записать алерт в ленту")
+    return delivered or local
+
+
 def send_alert(text: str, con=None) -> bool:
     log.warning("ALERT: %s", text)
     delivered = send_message(

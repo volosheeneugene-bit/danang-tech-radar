@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
 import sqlite3
@@ -12,6 +13,7 @@ from statistics import median as _median
 from typing import Any
 
 import config
+import filters
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -793,6 +795,127 @@ def model_stats(
     return out
 
 
+_SPECIFIC_MODEL_RE = re.compile(r"\d|\bm[1-4]\b")
+
+
+def find_deals(
+    days: int = 30,
+    min_samples: int = 5,
+    deal_percent: float = 20,
+    min_discount: int = 500_000,
+    external_ids: set[str] | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict]:
+    """Аномально дешёвые активные лоты — кандидаты на алерт.
+
+    Правила намеренно строгие, чтобы не слать алерты на мусор:
+    - модель конкретная (есть поколение/чип), сравниваем строго с той же
+      моделью и тем же объёмом памяти (без подмешивания других объёмов);
+    - в выборке минимум `min_samples` нормальных активных объявлений;
+    - цена ниже медианы на `deal_percent`% и ниже P25 — то есть дешевле
+      не только среднего, но и нижней четверти рынка;
+    - абсолютная экономия не меньше `min_discount` ₫;
+    - нет флагов lock / битый / рассрочка и признаков дефекта в тексте
+      (тело объявления проверяется наравне с заголовком).
+    """
+    since = now_ms() - days * 86_400_000
+    con = connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT * FROM listings"
+            " WHERE status = 'active' AND price > 0 AND price_valid = 1"
+            " AND model_key != '' AND first_seen_at >= ?",
+            (since,),
+        ).fetchall()
+    finally:
+        con.close()
+
+    bad_flags = {
+        filters.FLAG_LABELS["locked"],
+        filters.FLAG_LABELS["parts"],
+        filters.FLAG_LABELS["risky"],
+    }
+    # «Чистый рынок»: в медиану не должны попадать битые, lock/iCloud,
+    # запчасти и рассрочка — иначе они сами занижают медиану и дешёвый
+    # сломанный лот перестаёт выглядеть аномалией.
+    groups: dict[tuple[str, int | None], list[int]] = {}
+    clean_rows: list[tuple[dict, list[str]]] = []
+    for r in rows:
+        if r["condition"] == 3:
+            continue
+        try:
+            flags = json.loads(r["flags"] or "[]")
+        except json.JSONDecodeError:
+            flags = []
+        if any(f in bad_flags for f in flags):
+            continue
+        if filters.deal_risk(r["title"], r["body"]):
+            continue
+        d = dict(r)
+        d["flags"] = flags
+        clean_rows.append((d, flags))
+        key = (r["model_key"], r["storage_gb"])
+        groups.setdefault(key, []).append(int(r["price"]))
+    for prices in groups.values():
+        prices.sort()
+
+    out: list[dict] = []
+    for d, flags in clean_rows:
+        if not _SPECIFIC_MODEL_RE.search(d["model_key"] or ""):
+            continue
+        if external_ids is not None and d["external_id"] not in external_ids:
+            continue
+        key = (d["model_key"], d["storage_gb"])
+        prices = groups.get(key) or []
+        price = int(d["price"])
+        # Медиану считаем по «другим» лотам: сам кандидат не должен двигать
+        # рынок, с которым его сравниваем (leave-one-out).
+        idx = bisect.bisect_left(prices, price)
+        if idx >= len(prices) or prices[idx] != price:
+            continue
+        others = prices[:idx] + prices[idx + 1:]
+        if len(others) < min_samples:
+            continue
+        med = _median(others)
+        p25 = _percentile(others, 0.25)
+        p75 = _percentile(others, 0.75)
+        n = len(others)
+        if price >= med or price > p25:
+            continue
+        diff = med - price
+        if diff < min_discount:
+            continue
+        pct_raw = 100 * (price - med) / med
+        if pct_raw > -deal_percent:
+            continue
+
+        try:
+            d["images"] = json.loads(d.get("images") or "[]")
+        except json.JSONDecodeError:
+            d["images"] = []
+        d["median_price"] = int(med)
+        d["p25"] = int(p25)
+        d["p75"] = int(p75)
+        d["samples"] = n
+        d["discount_vnd"] = int(diff)
+        d["deal_percent"] = round(pct_raw, 1)
+        out.append(d)
+
+    out.sort(key=lambda x: (x["deal_percent"], -x["discount_vnd"]))
+    return out
+
+
+def has_notification(
+    con: sqlite3.Connection, external_id: str, kind: str
+) -> bool:
+    """Было ли уже уведомление этого типа по лоту (защита от повторов)."""
+    row = con.execute(
+        "SELECT 1 FROM notifications WHERE external_id = ? AND kind = ? LIMIT 1",
+        (external_id, kind),
+    ).fetchone()
+    return row is not None
+
+
 def sold_stats(
     days: int = 30,
     min_samples: int = 1,
@@ -1240,4 +1363,21 @@ def stats() -> dict:
         "gone": int(gone),
         "shops": int(shops),
         "models": int(models),
+        "deals": _count_deals(),
+        "deal_percent": config.DEAL_PERCENT,
+        "deal_min_samples": config.DEAL_MIN_SAMPLES,
     }
+
+
+def _count_deals() -> int:
+    try:
+        return len(
+            find_deals(
+                days=config.MEDIAN_WINDOW_DAYS,
+                min_samples=config.DEAL_MIN_SAMPLES,
+                deal_percent=config.DEAL_PERCENT,
+                min_discount=config.DEAL_MIN_DISCOUNT_VND,
+            )
+        )
+    except Exception:  # noqa: BLE001 — статистика не должна падать из-за алертов
+        return 0

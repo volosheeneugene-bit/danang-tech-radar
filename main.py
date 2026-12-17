@@ -30,7 +30,7 @@ import requests
 import config
 import db
 import filters
-from notifier import send_alert, send_catchup, send_listing, send_message
+from notifier import send_alert, send_catchup, send_deal, send_listing, send_message
 from sources.base import Listing
 from sources.chotot import fetch_detail, fetch_listings
 
@@ -52,6 +52,24 @@ GONE_STATUSES = {
 }
 
 _LOCK_HANDLE = None
+
+
+def _deal_params() -> dict:
+    return {
+        "days": config.MEDIAN_WINDOW_DAYS,
+        "min_samples": config.DEAL_MIN_SAMPLES,
+        "deal_percent": config.DEAL_PERCENT,
+        "min_discount": config.DEAL_MIN_DISCOUNT_VND,
+    }
+
+
+def _maybe_send_deal(deal: dict, old_price: int | None = None, con=None) -> bool:
+    """Отправляет алерт об аномально дешёвом лоте и пишет его в ленту."""
+    if not deal or not config.DEAL_ALERTS:
+        return False
+    if db.has_notification(con, deal["external_id"], "deal"):
+        return False
+    return send_deal(deal, old_price=old_price, con=con)
 
 
 def setup_logging() -> None:
@@ -305,7 +323,25 @@ def check_availability(con) -> tuple[int, int]:
                     listing.deal_percent = round(
                         100 * (price - median) / median, 1
                     )
-            send_listing(listing, "price_changed", flags, old_price, con=con)
+            verdict = None
+            if config.DEAL_ALERTS and not db.has_notification(
+                con, listing.external_id, "deal"
+            ):
+                found = db.find_deals(
+                    external_ids={listing.external_id}, **_deal_params()
+                )
+                verdict = found[0] if found else None
+                if verdict:
+                    log.info(
+                        "выгодный лот (цена изменилась): %s %s (%s%%)",
+                        listing.external_id,
+                        (listing.title or "")[:60],
+                        verdict["deal_percent"],
+                    )
+            if verdict:
+                send_deal(verdict, old_price=old_price, con=con)
+            else:
+                send_listing(listing, "price_changed", flags, old_price, con=con)
             log.info(
                 "цена без фида: %s %s → %s",
                 row["external_id"], old_price, price,
@@ -426,14 +462,60 @@ def poll_once(args) -> int:
                 continue
             new_items.append((listing, status, old_price, flags))
 
+        # Алерты об аномально дешёвых лотах: считаем строго по базе уже после
+        # сохранения пачки, чтобы проверка дефектов и флагов была по полным данным.
+        deal_map: dict[str, dict] = {}
+        if config.DEAL_ALERTS and new_items:
+            ids = {listing.external_id for listing, *_ in new_items}
+            for deal in db.find_deals(external_ids=ids, **_deal_params()):
+                if not db.has_notification(con, deal["external_id"], "deal"):
+                    deal_map[deal["external_id"]] = deal
+
+        deals_sent = 0
         batched = catchup and len(new_items) >= config.CATCHUP_BATCH_MIN
         if batched:
             sent += send_catchup(new_items, gap_min, fetched, con=con)
             log.info("догон: %d лотов собраны в одну сводку", len(new_items))
         else:
             for listing, status, old_price, flags in new_items:
-                if send_listing(listing, status, flags, old_price, con=con):
+                deal = deal_map.get(listing.external_id)
+                if deal and deals_sent < config.DEAL_MAX_PER_POLL:
+                    ok = _maybe_send_deal(
+                        deal,
+                        old_price if status == "price_changed" else None,
+                        con=con,
+                    )
+                    deals_sent += 1
+                    log.info(
+                        "алерт: аномально дешево %s %s (%s%%)",
+                        listing.external_id,
+                        (listing.title or "")[:60],
+                        deal["deal_percent"],
+                    )
+                else:
+                    ok = send_listing(listing, status, flags, old_price, con=con)
+                if ok:
                     sent += 1
+                time.sleep(random.uniform(0.4, 0.9))
+
+        # После сна выгодные лоты шлём отдельными алертами поверх сводки.
+        if batched:
+            for listing, status, old_price, _flags in new_items:
+                deal = deal_map.get(listing.external_id)
+                if not deal or deals_sent >= config.DEAL_MAX_PER_POLL:
+                    continue
+                _maybe_send_deal(
+                    deal,
+                    old_price if status == "price_changed" else None,
+                    con=con,
+                )
+                deals_sent += 1
+                log.info(
+                    "алерт после догона: %s %s (%s%%)",
+                    listing.external_id,
+                    (listing.title or "")[:60],
+                    deal["deal_percent"],
+                )
                 time.sleep(random.uniform(0.4, 0.9))
 
         if newest:

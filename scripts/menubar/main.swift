@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "● Работает · опросов \(polls)/\(expected) (\(coverage)%)",
                 "Ошибок за 24 ч: \(failed) · последний опрос: \(lastPoll)",
                 "Лотов: \(num("total")) · снято: \(num("gone")) · магазинов: \(num("shops"))",
-                "Моделей: \(num("models")) · с ценой: \(num("with_price"))",
+                "Моделей: \(num("models")) · с ценой: \(num("with_price")) · 🔥 выгодных: \(num("deals"))",
             ])
         }
         task.resume()

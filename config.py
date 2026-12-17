@@ -90,6 +90,15 @@ MEDIAN_WINDOW_DAYS = max(1, _int("MEDIAN_WINDOW_DAYS", 30))
 MEDIAN_MIN_SAMPLES = max(2, _int("MEDIAN_MIN_SAMPLES", 3))
 DEAL_PERCENT = max(1, _int("DEAL_PERCENT", 20))
 
+# Алерты на аномально дешёвые лоты: цена ниже медианы той же модели и объёма
+# памяти на DEAL_PERCENT%, в выборке минимум DEAL_MIN_SAMPLES объявлений,
+# абсолютная экономия не меньше DEAL_MIN_DISCOUNT_VND. Лоты с дефектами,
+# lock/iCloud и рассрочкой в алерты не попадают.
+DEAL_ALERTS = _bool("DEAL_ALERTS", True)
+DEAL_MIN_SAMPLES = max(2, _int("DEAL_MIN_SAMPLES", 5))
+DEAL_MIN_DISCOUNT_VND = max(0, _int("DEAL_MIN_DISCOUNT_VND", 500_000))
+DEAL_MAX_PER_POLL = max(1, _int("DEAL_MAX_PER_POLL", 3))
+
 EXPORT_DAYS_MAX = max(1, _int("EXPORT_DAYS_MAX", 365))
 
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Ho_Chi_Minh").strip()

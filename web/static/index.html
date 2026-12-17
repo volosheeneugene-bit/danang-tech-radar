@@ -75,6 +75,35 @@
   }
 
   .list { display: flex; flex-direction: column; gap: 8px; }
+
+  /* Аномально дешёвые лоты */
+  .deals-panel {
+    background: linear-gradient(180deg, rgba(255,123,58,.09), rgba(255,123,58,.02));
+    border: 1px solid rgba(255,123,58,.38);
+    border-radius: var(--radius); padding: 13px 14px; margin-bottom: 14px;
+  }
+  .deals-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .deals-head h2 { font-size: 14px; margin: 0; font-weight: 650; color: #ffb38a; }
+  .deals-head .hint { color: var(--muted); font-size: 12px; }
+  .deals-empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+  .deals-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 9px; }
+  .deal-card {
+    display: block; text-decoration: none; color: inherit;
+    background: var(--panel); border: 1px solid rgba(255,123,58,.35);
+    border-radius: 10px; padding: 10px 12px; transition: border-color .15s, background .15s;
+  }
+  .deal-card:hover { border-color: #ff9d6b; background: var(--panel-2); }
+  .deal-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .deal-fire {
+    font-size: 12px; font-weight: 750; color: #1a0d00; background: #ff9d6b;
+    border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+  }
+  .deal-price { font-weight: 700; color: var(--price); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .deal-title { font-size: 13.5px; font-weight: 550; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deal-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .deal-meta b { color: var(--text); font-weight: 600; }
+  .badge.deal { display: inline-block; background: #ff9d6b; color: #1a0d00; }
+  .row.deal-row { border-color: rgba(255,123,58,.5); }
   .row {
     display: flex; gap: 12px; align-items: center;
     background: var(--panel); border: 1px solid var(--border);
@@ -136,10 +165,19 @@
 </header>
 
 <main>
+  <section class="deals-panel" id="dealsPanel">
+    <div class="deals-head">
+      <h2>🔥 Аномально дешёвые <span id="dealsCount"></span></h2>
+      <span class="hint" id="dealsHint"></span>
+    </div>
+    <div class="deals-grid" id="deals"></div>
+  </section>
+
   <div class="toolbar">
     <input id="q" type="search" placeholder="Поиск: iphone, macbook, ipad…" autocomplete="off">
     <div class="chips" id="chips">
       <button data-filter="all" class="active">Все</button>
+      <button data-filter="deal">🔥 Выгодные</button>
       <button data-filter="new">24 часа</button>
       <button data-filter="iphone">iPhone</button>
       <button data-filter="ipad">iPad</button>
@@ -153,6 +191,7 @@
 <script>
 const FILTERS = {
   all:    () => true,
+  deal:   (it) => dealMap.has(it.external_id),
   new:    (it) => it.first_seen_at >= Date.now() - 24 * 3600 * 1000,
   iphone: (it) => /iphone/i.test(it.title),
   ipad:   (it) => /ipad/i.test(it.title),
@@ -160,10 +199,16 @@ const FILTERS = {
 };
 
 let all = [];
+let deals = [];
+let dealMap = new Map();
+let dealConf = { percent: 20, samples: 5 };
 let activeFilter = "all";
 let query = "";
 
 const $list = document.getElementById("list");
+const $deals = document.getElementById("deals");
+const $dealsCount = document.getElementById("dealsCount");
+const $dealsHint = document.getElementById("dealsHint");
 const $empty = document.getElementById("empty");
 const $stats = document.getElementById("stats");
 const $q = document.getElementById("q");
@@ -197,8 +242,38 @@ function ago(ms) {
   return Math.floor(h / 24) + " дн назад";
 }
 
+function renderDeals() {
+  $dealsCount.textContent = deals.length ? `· ${deals.length}` : "";
+  $dealsHint.textContent =
+    `ниже медианы на ${dealConf.percent}%+ · минимум ${dealConf.samples} похожих · без lock и дефектов`;
+  if (!deals.length) {
+    $deals.innerHTML = `<div class="deals-empty">Сейчас аномально дешёвых лотов нет. ` +
+      `Смотрим только чистые объявления: дешевле нижней четверти рынка, без lock, iCloud, ` +
+      `дефектов и рассрочки.</div>`;
+    return;
+  }
+  $deals.innerHTML = deals.map(d => {
+    const flags = (d.flags || []).join(" · ");
+    const extra = [
+      d.model_key ? `${d.model_key}${d.storage_gb ? " · " + d.storage_gb + " ГБ" : ""}` : "",
+      flags,
+    ].filter(Boolean).join(" · ");
+    return `<a class="deal-card" href="${esc(d.url)}" target="_blank" rel="noopener">
+      <div class="deal-top">
+        <span class="deal-fire">🔥 ${String(d.deal_percent).replace(".", ",")}%</span>
+        <span class="deal-price">${money(d.price)}</span>
+      </div>
+      <div class="deal-title">${esc(d.title)}</div>
+      <div class="deal-meta">медиана <b>${money(d.median_price)}</b> · экономия ~<b>${money(d.discount_vnd)}</b> · ${d.samples} лотов</div>
+      <div class="deal-meta">${esc(extra)}${extra ? " · " : ""}${esc(d.location || "—")} · ${esc(ago(d.posted_at || d.first_seen_at))}</div>
+    </a>`;
+  }).join("");
+}
+
 function render() {
-  const items = all.filter(it => {
+  // «Выгодные» берём из /api/deals: они могут быть старше последних 300 лотов.
+  const source = activeFilter === "deal" ? deals : all;
+  const items = source.filter(it => {
     if (!FILTERS[activeFilter](it)) return false;
     if (query && !it.title.toLowerCase().includes(query)) return false;
     return true;
@@ -206,6 +281,11 @@ function render() {
 
   $list.innerHTML = items.map(it => {
     const fresh = it.first_seen_at >= Date.now() - 2 * 3600 * 1000;
+    const isNew = it.first_seen_at >= Date.now() - 24 * 3600 * 1000;
+    const deal = dealMap.get(it.external_id);
+    const dealBadge = deal
+      ? `<span class="badge deal">🔥 ${String(deal.deal_percent).replace(".", ",")}%</span>`
+      : "";
     const flags = (it.flags || []).map(f => `<span class="flag">${esc(f)}</span>`).join("");
     const img = it.image
       ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
@@ -217,10 +297,10 @@ function render() {
       : "";
     const cond = it.condition === 3 ? `<span class="flag">🔧 битый</span>`
       : it.condition === 1 ? `<span class="flag">✨ новое</span>` : "";
-    return `<a class="row ${fresh ? "fresh" : ""}" href="${esc(it.url)}" target="_blank" rel="noopener">
+    return `<a class="row ${fresh ? "fresh" : ""} ${deal ? "deal-row" : ""}" href="${esc(it.url)}" target="_blank" rel="noopener">
       ${img}
       <div class="body">
-        <div class="title"><span class="badge">NEW</span>${esc(it.title)}</div>
+        <div class="title">${isNew ? '<span class="badge">NEW</span>' : ""}${dealBadge}${esc(it.title)}</div>
         <div class="meta">
           <span>${esc(it.location || "—")}</span>
           <span>· ${esc(ago(it.posted_at || it.first_seen_at))}</span>
@@ -237,7 +317,9 @@ function render() {
 
   $empty.hidden = items.length > 0;
   if (!items.length) {
-    $empty.innerHTML = all.length
+    $empty.innerHTML = activeFilter === "deal"
+      ? "Сейчас аномально дешёвых лотов нет."
+      : all.length
       ? "Ничего не найдено по этому фильтру."
       : "Пока пусто. Запусти <code>python main.py --once</code> — объявления появятся здесь.";
   }
@@ -245,12 +327,16 @@ function render() {
 
 async function load() {
   try {
-    const [listRes, statsRes] = await Promise.all([
+    const [listRes, statsRes, dealsRes] = await Promise.all([
       fetch("/api/listings?limit=300"),
       fetch("/api/stats"),
+      fetch("/api/deals?days=30"),
     ]);
     all = await listRes.json();
+    deals = await dealsRes.json();
+    dealMap = new Map(deals.map(d => [d.external_id, d]));
     const s = await statsRes.json();
+    dealConf = { percent: s.deal_percent ?? 20, samples: s.deal_min_samples ?? 5 };
 
     const polled = s.last_poll_at ? ago(s.last_poll_at) : "ещё не было";
     const cover = s.expected_24h
@@ -265,12 +351,14 @@ async function load() {
       `<span>всего <b>${s.total}</b></span>` +
       `<span>за 24 ч <b>${s.last_24h}</b></span>` +
       `<span>снято <b>${s.gone ?? 0}</b></span>` +
+      `<span>🔥 выгодных <b>${s.deals ?? deals.length}</b></span>` +
       `<span>опросов <b>${s.polls_24h}/${s.expected_24h}</b>${coverTxt}</span>` +
       `<span>последний опрос <b>${esc(polled)}</b></span>` +
       failed +
       lastErr;
 
     $dot.className = "dot live";
+    renderDeals();
     render();
   } catch (e) {
     $dot.className = "dot err";

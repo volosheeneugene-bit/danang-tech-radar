@@ -137,3 +137,96 @@ def structured_flags(listing) -> list[str]:
     if getattr(listing, "is_shop", False):
         flags.append(FLAG_LABELS["shop"])
     return flags
+
+
+# ------------------------------------------------------- риск для «выгодных»
+# Дешёвый лот часто дешёвый потому, что у него дефект: mất face, sọc màn,
+# màn linh kiện, lock/iCloud, góp 0 đồng. В тексте объявления это пишут
+# без диакритики и с сокращениями, поэтому сравниваем по «плоскому» тексту.
+
+_DEFECT_FOLD = str.maketrans({"đ": "d", "Đ": "d"})
+
+
+def _fold(text: str) -> str:
+    """Нижний регистр без диакритики: «Mất Face ID» → «mat face id»."""
+    text = normalize(text or "").translate(_DEFECT_FOLD).lower()
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+# «không lock», «ko icloud» — это, наоборот, хороший признак, их убираем
+# перед проверкой на риск.
+_NO_RISK = re.compile(
+    r"\b(?:khong|ko|k)\s+(?:lock|icloud|icl|ic)\b"
+    r"(?:\s+(?:icloud|icl|ic)\b)?"
+)
+# «chưa sửa chữa» — наоборот, хороший признак.
+_NO_RISK_OK = re.compile(r"\bchua sua(?: chua)?\b")
+
+DEAL_RISK_RE = re.compile(
+    "|".join(
+        [
+            r"\block\b",
+            r"\bicloud\b",
+            r"\bicl\b",
+            r"\bic\b",
+            r"\bbypass\b",
+            r"\bcnc\b",
+            r"\bkhoa mang\b",
+            r"\bbi khoa\b",
+            r"\bmat nguon\b",
+            r"\bkhong nguon\b",
+            r"\bmat face",
+            r"\bko face",
+            r"\bkhong face",
+            r"\bk face",
+            r"\bface id (?:chap chon|bi|hong|loi|khong nhay|k nhay)\b",
+            r"\bface (?:bi|hong|loi)\b",
+            r"\bman linh kien\b",
+            r"\bman ep kinh\b",
+            r"\bsoc man\b",
+            r"\bman muc\b",
+            r"\bmuc man\b",
+            r"\bap muc\b",
+            r"\bmuc\b",
+            r"\bam oc\b",
+            r"\bman am\b",
+            r"\bbe man\b",
+            r"\bman be\b",
+            r"\bnut man\b",
+            r"\bthay man\b",
+            r"\bman thay\b",
+            r"\bman cu\b",
+            r"\bman hinh (?:bi|cu|thay)\b",
+            r"\bthay camera\b",
+            r"\bmat cam\b",
+            r"\bmat camera\b",
+            r"\bcam(?:era)? (?:bi|mo|hong|loi)\b",
+            r"\bcam sau bi\b",
+            r"\bcam truoc bi\b",
+            r"\bxac\b",
+            r"\bbe lung\b",
+            r"\blung be\b",
+            r"\bpin phong\b",
+            r"\bphong pin\b",
+            r"\bcan sua\b",
+            r"\bsua chua\b",
+            r"\bno xau\b",
+            r"\btra gop\b",
+            r"\bgop 0\b",
+            r"\btra truoc\b",
+            r"\bthu cu\b",
+        ]
+    )
+)
+
+
+def deal_risk(*texts: str) -> str | None:
+    """Возвращает найденный признак риска или None.
+
+    Проверяет заголовок и описание: дефекты часто прячут в тексте.
+    """
+    folded = _NO_RISK.sub(" ", _fold(" ".join(t or "" for t in texts)))
+    folded = _NO_RISK_OK.sub(" ", folded)
+    match = DEAL_RISK_RE.search(folded)
+    return match.group(0) if match else None

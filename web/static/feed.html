@@ -37,6 +37,8 @@
   }
   .chip.sent { color: var(--accent); border-color: rgba(76,195,138,.4); }
   .chip.local { color: var(--price); border-color: rgba(255,180,84,.35); }
+  .chip.kind-deal { color: #ffb38a; border-color: rgba(255,123,58,.5); }
+  .item.deal { border-color: rgba(255,123,58,.55); background: linear-gradient(180deg, rgba(255,123,58,.08), var(--panel)); }
   .text { white-space: pre-wrap; margin-top: 7px; font-size: 13.5px; }
   .text .head { font-weight: 600; }
   .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
@@ -59,6 +61,13 @@ function esc(s) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
 }
+const KIND = {
+  deal: "🔥 выгодное",
+  new: "новое",
+  price_changed: "цена изменилась",
+  catchup: "догон",
+  alert: "алерт",
+};
 function ts(ms) {
   if (!ms) return "";
   const d = new Date(ms);
@@ -71,11 +80,11 @@ async function load() {
     document.getElementById("count").textContent = items.length ? `записей: ${items.length}` : "";
     document.getElementById("list").innerHTML = items.length
       ? items.map(n => `
-        <div class="item">
+        <div class="item ${n.kind === "deal" ? "deal" : ""}">
           <div class="top">
             <span>${esc(ts(n.sent_at))}</span>
             <span class="chip ${n.delivered ? "sent" : "local"}">${n.delivered ? "Telegram" : "локально"}</span>
-            <span>${esc(n.kind)}</span>
+            <span class="chip kind-${esc(n.kind)}">${esc(KIND[n.kind] || n.kind)}</span>
           </div>
           <div class="text">${esc(n.text)}</div>
         </div>`).join("")

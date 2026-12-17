@@ -111,5 +111,45 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(filters.normalize("𝐈𝐏𝐡𝐨𝐧𝐞"), "IPhone")
 
 
+class DealRiskTests(unittest.TestCase):
+    def test_clean_text_has_no_risk(self):
+        self.assertIsNone(
+            filters.deal_risk(
+                "Apple iPhone 12 Pro Max 128GB",
+                "Máy đẹp, pin 90%, full chức năng, không lock iCloud",
+            )
+        )
+
+    def test_defect_phrases_found(self):
+        cases = [
+            "Mất Face ID",
+            "màn linh kiện",
+            "sọc màn",
+            "ICloud không có",
+            "bypass",
+            "máy bị khóa",
+            "bán xác",
+            "pin phồng",
+            "trả góp 0 đồng",
+            "thu cũ đổi mới",
+            "màn bị mực",
+            "mất cam sau",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertIsNotNone(filters.deal_risk("iPhone", text))
+
+    def test_negatives_do_not_trigger(self):
+        for text in [
+            "không lock iCloud",
+            "ko icloud",
+            "k lock",
+            "nguyên bản chưa sửa chữa",
+            "mua bán tại nhà",
+        ]:
+            with self.subTest(text=text):
+                self.assertIsNone(filters.deal_risk(text, ""))
+
+
 if __name__ == "__main__":
     unittest.main()
