@@ -168,6 +168,30 @@
 
   .sold-wrap { padding: 14px 16px 16px; }
   .sold-wrap h3 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+
+  /* Последние проданные: общий список внизу */
+  .panel h2 .muted { text-transform: none; letter-spacing: 0; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; white-space: nowrap; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); }
+  th:first-child, td:first-child { text-align: left; }
+  tbody tr:hover { background: var(--panel-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.model a { color: var(--text); text-decoration: none; }
+  td.model a:hover { color: var(--accent); }
+  .med { color: var(--price); font-weight: 600; }
+  .recent-model { color: var(--accent); }
+  .recent-table { table-layout: fixed; }
+  .recent-table th, .recent-table td { padding-left: 10px; padding-right: 10px; }
+  .recent-table th:nth-child(1), .recent-table td:nth-child(1) { width: 33%; }
+  .recent-table th:nth-child(2), .recent-table td:nth-child(2) { width: 27%; }
+  .recent-table th:nth-child(3), .recent-table td:nth-child(3) { width: 16%; }
+  .recent-table th:nth-child(4), .recent-table td:nth-child(4) { width: 8%; }
+  .recent-table th:nth-child(5), .recent-table td:nth-child(5) { width: 16%; }
+  .recent-table td { overflow: hidden; text-overflow: ellipsis; }
+  .recent-table td.model a { display: block; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 720px) { .recent-table { min-width: 680px; } }
   .sold-list { display: flex; flex-direction: column; gap: 8px; }
   .sold-item {
     display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit;
@@ -295,6 +319,20 @@
       <div class="empty" id="soldEmpty" hidden></div>
     </div>
     </section>
+  </div>
+
+  <div class="panel" id="recentPanel">
+    <h2>Последние проданные <span class="muted" id="recentCount"></span></h2>
+    <div class="scroll">
+      <table class="recent-table">
+        <thead>
+          <tr><th>Объявление</th><th>Модель</th><th>Цена</th><th>Висело</th>
+            <th title="Время, когда проверка обнаружила снятие (проверка раз в 6 ч)">Снято</th></tr>
+        </thead>
+        <tbody id="recentRows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="recentEmpty" hidden>Пока пусто.</div>
   </div>
 </main>
 
@@ -454,6 +492,27 @@ function renderHidden() {
       <span class="chip-eye">↺</span>${esc(prettyModel(k))}
     </button>`
   ).join("");
+  renderRecent();
+}
+
+function renderRecent() {
+  const rows = listingRows.filter(r => !hiddenModels.has(r.model_key));
+  $("recentCount").textContent = rows.length ? `· ${rows.length}` : "";
+  $("recentRows").innerHTML = rows.map(r => `
+    <tr>
+      <td class="model"><a href="${esc(r.url)}" target="_blank" rel="noopener" title="${esc(r.title)}">${esc(r.title)}</a></td>
+      <td class="muted" title="${esc(prettyModel(r.model_key || "—") + (r.storage_gb ? ` · ${r.storage_gb} ГБ` : ""))}"><span class="recent-model">${esc(prettyModel(r.model_key || "—"))}</span>${r.storage_gb ? ` · ${r.storage_gb} ГБ` : ""}</td>
+      <td class="med">${money(r.price)}</td>
+      <td>${hours(r.hours_on_market == null ? null : Math.round(r.hours_on_market))}</td>
+      <td class="muted" title="${ago(r.gone_at)} назад">${dateTime(r.gone_at)}</td>
+    </tr>`).join("");
+  const empty = $("recentEmpty");
+  empty.hidden = rows.length > 0;
+  if (!rows.length) {
+    empty.textContent = listingRows.length
+      ? "Все модели скрыты — верни их в блоке «Скрытые модели»."
+      : "Пока пусто — проверка наличия только начала работать.";
+  }
 }
 
 function modelGroups() {
