@@ -287,6 +287,9 @@ def check_availability(con) -> tuple[int, int]:
 
         old_price = db.mark_alive(con, row["id"], price=price)
         alive += 1
+        # find_deals ниже читает базу отдельным соединением — фиксируем
+        # новую цену (и предыдущие снятия пачки) заранее.
+        con.commit()
 
         if old_price and price:
             try:
@@ -464,6 +467,9 @@ def poll_once(args) -> int:
 
         # Алерты об аномально дешёвых лотах: считаем строго по базе уже после
         # сохранения пачки, чтобы проверка дефектов и флагов была по полным данным.
+        # find_deals открывает своё соединение и не видит незафиксированных
+        # строк — коммитим только что сохранённые лоты до расчёта.
+        con.commit()
         deal_map: dict[str, dict] = {}
         if config.DEAL_ALERTS and new_items:
             ids = {listing.external_id for listing, *_ in new_items}
